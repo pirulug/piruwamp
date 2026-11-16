@@ -1,0 +1,26 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+
+# Binarios descargados y datos de entorno local
+/bin/
+/data/
+/tmp/
+/www/
+
+# Configuraciones generadas dinamicamente
+/etc/piruwamp.ini
+/etc/apache2/mod_php.conf
+/etc/apache2/sites-enabled/*.conf
+/etc/mariadb/my.ini
+
+# Logs y pruebas locales
+*.log
+/test/
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
