@@ -13,6 +13,7 @@ use crate::core::config::config;
 use crate::core::logger::logger;
 
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct MonitorEvent {
     pub id: u64,
     pub event_type: String,

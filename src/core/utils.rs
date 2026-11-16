@@ -64,3 +64,49 @@ pub fn open_path_in_shell(path: &str) {
         );
     }
 }
+
+pub fn find_notepad_plus_plus() -> Option<std::path::PathBuf> {
+    let mut candidates = vec![
+        std::path::PathBuf::from(r"C:\Program Files\Notepad++\notepad++.exe"),
+        std::path::PathBuf::from(r"C:\Program Files (x86)\Notepad++\notepad++.exe"),
+    ];
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        candidates.push(
+            std::path::PathBuf::from(local_app)
+                .join("Programs")
+                .join("Notepad++")
+                .join("notepad++.exe"),
+        );
+    }
+    candidates.into_iter().find(|p| p.exists())
+}
+
+pub fn open_file_in_editor(path: &str, editor: &str) -> Result<(), String> {
+    if editor.eq_ignore_ascii_case("notepad++") {
+        if let Some(exe) = find_notepad_plus_plus() {
+            if std::process::Command::new(exe).arg(path).spawn().is_ok() {
+                return Ok(());
+            }
+        } else if std::process::Command::new("notepad++.exe")
+            .arg(path)
+            .spawn()
+            .is_ok()
+        {
+            return Ok(());
+        }
+        let _ = std::process::Command::new("notepad.exe").arg(path).spawn();
+        return Err(
+            "No se encontro Notepad++ instalado. Se abrio el archivo con el Bloc de notas."
+                .to_string(),
+        );
+    }
+
+    if std::process::Command::new("notepad.exe")
+        .arg(path)
+        .spawn()
+        .is_err()
+    {
+        open_path_in_shell(path);
+    }
+    Ok(())
+}

@@ -409,6 +409,17 @@ impl Config {
     pub fn set_start_minimized(&self, enabled: bool) {
         self.set_value("start_minimized", if enabled { "true" } else { "false" });
     }
+
+    pub fn text_editor(&self) -> String {
+        self.get_value("text_editor")
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "notepad".to_string())
+    }
+
+    pub fn set_text_editor(&self, editor: &str) {
+        self.set_value("text_editor", editor.trim());
+    }
 }
 
 static CONFIG: OnceLock<Config> = OnceLock::new();

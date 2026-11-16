@@ -1,6 +1,6 @@
 use std::mem::{size_of, zeroed};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, OnceLock};
 use std::thread::{self, JoinHandle};
@@ -40,9 +40,11 @@ pub enum TrayCommand {
     Exit,
 }
 
+pub const WM_TRAY_WAKE: u32 = WM_USER + 21;
+
 struct TraySharedState {
     tx: Sender<TrayCommand>,
-    ctx: egui::Context,
+    main_hwnd: Arc<AtomicIsize>,
     apache_running: Arc<AtomicBool>,
     mariadb_running: Arc<AtomicBool>,
     hicon: isize,
@@ -65,7 +67,7 @@ impl TrayIconManager {
     pub fn new(
         icon_path: Option<PathBuf>,
         tx: Sender<TrayCommand>,
-        ctx: egui::Context,
+        main_hwnd: Arc<AtomicIsize>,
         apache_running: Arc<AtomicBool>,
         mariadb_running: Arc<AtomicBool>,
     ) -> Self {
@@ -77,7 +79,7 @@ impl TrayIconManager {
         let (hicon, owns_icon) = Self::load_icon(icon_path.as_ref());
         let state = Arc::new(TraySharedState {
             tx,
-            ctx,
+            main_hwnd,
             apache_running,
             mariadb_running,
             hicon: hicon as isize,
@@ -327,7 +329,10 @@ unsafe fn show_context_menu(hwnd: HWND, state: &TraySharedState) {
 
     if let Some(a) = action {
         let _ = state.tx.send(a);
-        state.ctx.request_repaint();
+        let target = state.main_hwnd.load(Ordering::SeqCst);
+        if target != 0 {
+            PostMessageW(target as HWND, WM_TRAY_WAKE, 0, 0);
+        }
     }
 }
 
@@ -342,7 +347,10 @@ unsafe extern "system" fn tray_wnd_proc(
             let event = (lparam as u32) & 0xFFFF;
             if event == WM_LBUTTONDBLCLK {
                 let _ = state.tx.send(TrayCommand::Show);
-                state.ctx.request_repaint();
+                let target = state.main_hwnd.load(Ordering::SeqCst);
+                if target != 0 {
+                    PostMessageW(target as HWND, WM_TRAY_WAKE, 0, 0);
+                }
                 return 0;
             } else if event == WM_RBUTTONUP {
                 show_context_menu(hwnd, state);

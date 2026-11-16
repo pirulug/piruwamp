@@ -1,58 +1,95 @@
-use egui::{Color32, CornerRadius, Stroke, Style, Visuals};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    DwmSetWindowAttribute,
+};
+use windows::Win32::Graphics::Gdi::{
+    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET,
+    DEFAULT_PITCH, FF_DONTCARE, FW_BOLD, FW_NORMAL, FW_SEMIBOLD, HBRUSH, HFONT, OUT_DEFAULT_PRECIS,
+};
+use windows::core::PCWSTR;
 
-pub const BG_COLOR: Color32 = Color32::WHITE;
-pub const PANEL_COLOR: Color32 = Color32::WHITE;
-pub const SUBTLE_BG: Color32 = Color32::from_rgb(248, 250, 252);
-pub const ACCENT_COLOR: Color32 = Color32::from_rgb(37, 99, 235);
-pub const ACCENT_SOFT: Color32 = Color32::from_rgb(239, 246, 255);
-pub const SUCCESS_COLOR: Color32 = Color32::from_rgb(22, 163, 74);
-pub const SUCCESS_SOFT: Color32 = Color32::from_rgb(240, 253, 244);
-pub const DANGER_COLOR: Color32 = Color32::from_rgb(220, 38, 38);
-pub const DANGER_SOFT: Color32 = Color32::from_rgb(254, 242, 242);
-pub const WARNING_COLOR: Color32 = Color32::from_rgb(217, 119, 6);
-pub const TEXT_COLOR: Color32 = Color32::from_rgb(15, 23, 42);
-pub const MUTED_TEXT: Color32 = Color32::from_rgb(100, 116, 139);
-pub const BORDER_COLOR: Color32 = Color32::from_rgb(226, 232, 240);
-pub const CONSOLE_BG: Color32 = Color32::from_rgb(248, 250, 252);
+pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
+    (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
+}
 
-pub fn apply_light_theme(ctx: &egui::Context) {
-    let mut style = Style::default();
-    let mut visuals = Visuals::light();
+pub const BG_COLOR: u32 = rgb(248, 250, 252);
+pub const PANEL_COLOR: u32 = rgb(255, 255, 255);
+pub const ACCENT_COLOR: u32 = rgb(37, 99, 235);
+pub const ACCENT_SOFT: u32 = rgb(239, 246, 255);
+pub const SUCCESS_COLOR: u32 = rgb(22, 163, 74);
+pub const SUCCESS_SOFT: u32 = rgb(240, 253, 244);
+pub const TEXT_COLOR: u32 = rgb(15, 23, 42);
+pub const MUTED_TEXT: u32 = rgb(100, 116, 139);
+pub const BORDER_COLOR: u32 = rgb(226, 232, 240);
 
-    visuals.window_fill = BG_COLOR;
-    visuals.panel_fill = BG_COLOR;
-    visuals.extreme_bg_color = SUBTLE_BG;
-    visuals.faint_bg_color = SUBTLE_BG;
-    visuals.override_text_color = Some(TEXT_COLOR);
-    visuals.window_corner_radius = CornerRadius::same(8);
-    visuals.window_stroke = Stroke::new(1.0_f32, BORDER_COLOR);
+pub fn to_wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
 
-    visuals.widgets.noninteractive.bg_fill = PANEL_COLOR;
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT_COLOR);
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER_COLOR);
-    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(6);
+pub fn apply_win11_window_style(hwnd: HWND) {
+    unsafe {
+        let dark: i32 = 0; // Light mode
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &dark as *const _ as *const _,
+            std::mem::size_of::<i32>() as u32,
+        );
+        let corner = DWMWCP_ROUND;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corner as *const _ as *const _,
+            std::mem::size_of_val(&corner) as u32,
+        );
+    }
+}
 
-    visuals.widgets.inactive.bg_fill = SUBTLE_BG;
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT_COLOR);
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER_COLOR);
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
+pub fn create_ui_font(height: i32, weight: u32, face: &str) -> HFONT {
+    let wide = to_wide(face);
+    unsafe {
+        CreateFontW(
+            height,
+            0,
+            0,
+            0,
+            weight as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY,
+            DEFAULT_PITCH.0 as u32 | FF_DONTCARE.0 as u32,
+            PCWSTR(wide.as_ptr()),
+        )
+    }
+}
 
-    visuals.widgets.hovered.bg_fill = ACCENT_SOFT;
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, ACCENT_COLOR);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT_COLOR);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
+pub struct UiFonts {
+    pub title: HFONT,
+    pub heading: HFONT,
+    pub body: HFONT,
+    pub small: HFONT,
+    pub mono: HFONT,
+    pub bg_brush: HBRUSH,
+    pub panel_brush: HBRUSH,
+}
 
-    visuals.widgets.active.bg_fill = ACCENT_SOFT;
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, ACCENT_COLOR);
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT_COLOR);
-    visuals.widgets.active.corner_radius = CornerRadius::same(6);
-
-    visuals.selection.bg_fill = ACCENT_COLOR;
-    visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
-
-    style.visuals = visuals;
-    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-    style.spacing.button_padding = egui::vec2(12.0, 6.0);
-    style.spacing.window_margin = egui::Margin::same(14);
-    ctx.set_style(style);
+impl UiFonts {
+    pub fn new() -> Self {
+        unsafe {
+            Self {
+                title: create_ui_font(-26, FW_BOLD.0, "Segoe UI"),
+                heading: create_ui_font(-16, FW_SEMIBOLD.0, "Segoe UI"),
+                body: create_ui_font(-14, FW_NORMAL.0, "Segoe UI"),
+                small: create_ui_font(-12, FW_NORMAL.0, "Segoe UI"),
+                mono: create_ui_font(-13, FW_NORMAL.0, "Consolas"),
+                bg_brush: CreateSolidBrush(windows::Win32::Foundation::COLORREF(BG_COLOR)),
+                panel_brush: CreateSolidBrush(windows::Win32::Foundation::COLORREF(PANEL_COLOR)),
+            }
+        }
+    }
 }
