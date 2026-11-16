@@ -2,6 +2,24 @@
 
 Todos los cambios relevantes de PiruWamp (Rust Edition) se documentan en este archivo.
 
+## [0.2.0] - 2026-11-16
+
+### Cambiado
+
+- Migracion completa de la interfaz grafica de `eframe` / `egui` a **Win32 nativo (`windows-rs` / `windows` 0.62)** con estilos de Windows 11 (Common Controls v6, `PerMonitorV2` DPI awareness, esquinas redondeadas DWM y tipografia `Segoe UI` / `Consolas`).
+- Actualizacion del sistema de bandeja del sistema (`TrayIconManager`) para despertar al bucle de mensajes Win32 directamente mediante `PostMessageW` (`WM_TRAY_WAKE`).
+- Configuracion de [build.rs](build.rs) y [app.manifest](app.manifest) para usar `asInvoker` en compilaciones `debug` (evitando `os error 740` en `cargo run`) y `requireAdministrator` en `release`.
+
+### Agregado
+
+- Boton **Hosts** en la barra de proyectos y opcion **Abrir Archivo Hosts** en el menu **Ubicaciones** para abrir directamente `drivers/etc/hosts`.
+- Selector de editor de texto configurable (`Notepad` o `Notepad++`) en el menu **Sistema** con persistencia en `etc/config.conf` (`text_editor`), deteccion automatica de `notepad++.exe` y apertura de `hosts`, `php.ini`, `httpd.conf`, `my.ini` y logs.
+
+### Corregido
+
+- Bloqueo ("No responde") en el bucle de mensajes Win32 causado por re-entrancia de `Mutex` en `WM_PAINT` / `WM_TIMER` / `WM_COMMAND`, resuelto usando `GWLP_USERDATA` y proteccion `in_modal`.
+- Advertencias de compilacion en `theme.rs`, `app.rs` y `live_monitor.rs`.
+
 ## [0.1.0] - 2026-11-16
 
 ### Agregado
