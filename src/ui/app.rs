@@ -72,6 +72,8 @@ const ID_PROJ_REFRESH: usize = 220;
 const ID_PROJ_OPEN: usize = 221;
 const ID_PROJ_COMBO: usize = 222;
 const ID_PROJ_HOSTS: usize = 223;
+const ID_PROJ_CONFIG: usize = 224;
+const ID_PROJ_HOSTS_NPP: usize = 225;
 
 const ID_LOG_PHP: usize = 230;
 const ID_LOG_APACHE: usize = 231;
@@ -104,10 +106,12 @@ const IDM_APACHE_VERSIONS: usize = 1032;
 const IDM_MARIADB_INI: usize = 1040;
 const IDM_MARIADB_VERSIONS: usize = 1041;
 const IDM_PMA_VERSIONS: usize = 1042;
+const IDM_PMA_INSTALL_THEME: usize = 1043;
 const IDM_LOC_TAB: usize = 1050;
 const IDM_LOC_WWW: usize = 1051;
 const IDM_LOC_ROOT: usize = 1052;
 const IDM_LOC_HOSTS: usize = 1053;
+const IDM_LOC_HOSTS_NPP: usize = 1054;
 const IDM_INSIGHTS: usize = 1060;
 const IDM_ABOUT: usize = 1070;
 const IDM_PROJ_BASE: usize = 2000;
@@ -145,6 +149,13 @@ const ID_SETUP_COMBO_BASE: usize = 3400;
 const ID_SETUP_INSTALL: usize = 3450;
 const ID_SETUP_PROGRESS: usize = 3451;
 const ID_SETUP_STATUS: usize = 3452;
+
+const ID_PROJ_CFG_SUBPATH: usize = 3501;
+const ID_PROJ_CFG_PRESET_ROOT: usize = 3502;
+const ID_PROJ_CFG_PRESET_PUBLIC: usize = 3503;
+const ID_PROJ_CFG_PRESET_WEB: usize = 3504;
+const ID_PROJ_CFG_SAVE: usize = 3505;
+const ID_PROJ_CFG_CANCEL: usize = 3506;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MainTab {
@@ -202,8 +213,10 @@ pub struct PiruWampApp {
     btn_qa_create: HWND,
     combo_projects: HWND,
     btn_proj_open: HWND,
+    btn_proj_config: HWND,
     btn_proj_refresh: HWND,
     btn_proj_hosts: HWND,
+    btn_proj_hosts_npp: HWND,
     btn_log_php: HWND,
     btn_log_apache: HWND,
     btn_log_clear: HWND,
@@ -237,6 +250,9 @@ pub struct PiruWampApp {
     setup_options: Vec<ServiceOption>,
     setup_selections: BTreeMap<String, String>,
     setup_dl: Arc<Mutex<DownloadState>>,
+
+    hwnd_proj_config: Option<HWND>,
+    proj_config_target: Option<String>,
 }
 
 unsafe impl Send for PiruWampApp {}
@@ -442,8 +458,10 @@ impl PiruWampApp {
             btn_qa_create: HWND::default(),
             combo_projects: HWND::default(),
             btn_proj_open: HWND::default(),
+            btn_proj_config: HWND::default(),
             btn_proj_refresh: HWND::default(),
             btn_proj_hosts: HWND::default(),
+            btn_proj_hosts_npp: HWND::default(),
             btn_log_php: HWND::default(),
             btn_log_apache: HWND::default(),
             btn_log_clear: HWND::default(),
@@ -470,6 +488,8 @@ impl PiruWampApp {
             setup_options,
             setup_selections,
             setup_dl: Arc::new(Mutex::new(DownloadState::default())),
+            hwnd_proj_config: None,
+            proj_config_target: None,
         };
 
         if setup_required {
@@ -615,6 +635,12 @@ impl PiruWampApp {
             PCWSTR(to_wide("Administrar Versiones de phpMyAdmin").as_ptr()),
         );
         let _ = AppendMenuW(
+            db_menu,
+            MF_STRING,
+            IDM_PMA_INSTALL_THEME,
+            PCWSTR(to_wide("Instalar Tema Pirulug en phpMyAdmin").as_ptr()),
+        );
+        let _ = AppendMenuW(
             menu_bar,
             MF_POPUP,
             db_menu.0 as usize,
@@ -645,6 +671,12 @@ impl PiruWampApp {
             MF_STRING,
             IDM_LOC_HOSTS,
             PCWSTR(to_wide("Abrir Archivo Hosts").as_ptr()),
+        );
+        let _ = AppendMenuW(
+            loc_menu,
+            MF_STRING,
+            IDM_LOC_HOSTS_NPP,
+            PCWSTR(to_wide("Abrir Archivo Hosts con Notepad++").as_ptr()),
         );
         let _ = AppendMenuW(
             menu_bar,
@@ -741,7 +773,7 @@ impl PiruWampApp {
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(CBS_DROPDOWNLIST as u32) | WS_VSCROLL,
             30,
             310,
-            386,
+            234,
             200,
             Some(self.hwnd),
             Some(HMENU(ID_PROJ_COMBO as _)),
@@ -755,9 +787,11 @@ impl PiruWampApp {
             WPARAM(self.fonts.body.0 as usize),
             LPARAM(1),
         );
-        self.btn_proj_open = self.create_btn(hinstance, "Abrir Sitio", ID_PROJ_OPEN, 424, 308, 84, 28, false);
-        self.btn_proj_refresh = self.create_btn(hinstance, "Refrescar", ID_PROJ_REFRESH, 514, 308, 78, 28, false);
-        self.btn_proj_hosts = self.create_btn(hinstance, "Hosts", ID_PROJ_HOSTS, 598, 308, 76, 28, false);
+        self.btn_proj_open = self.create_btn(hinstance, "Abrir Sitio", ID_PROJ_OPEN, 270, 308, 74, 28, false);
+        self.btn_proj_config = self.create_btn(hinstance, "Configurar", ID_PROJ_CONFIG, 350, 308, 76, 28, false);
+        self.btn_proj_refresh = self.create_btn(hinstance, "Refrescar", ID_PROJ_REFRESH, 432, 308, 72, 28, false);
+        self.btn_proj_hosts = self.create_btn(hinstance, "Hosts", ID_PROJ_HOSTS, 510, 308, 68, 28, false);
+        self.btn_proj_hosts_npp = self.create_btn(hinstance, "Hosts N++", ID_PROJ_HOSTS_NPP, 584, 308, 90, 28, false);
 
         // Console header buttons + multiline edit
         self.btn_log_php = self.create_btn(hinstance, "php_errors.log", ID_LOG_PHP, 386, 360, 102, 24, false);
@@ -835,8 +869,10 @@ impl PiruWampApp {
             self.btn_qa_create,
             self.combo_projects,
             self.btn_proj_open,
+            self.btn_proj_config,
             self.btn_proj_refresh,
             self.btn_proj_hosts,
+            self.btn_proj_hosts_npp,
             self.btn_log_php,
             self.btn_log_apache,
             self.btn_log_clear,
@@ -910,6 +946,7 @@ impl PiruWampApp {
             );
         }
         let _ = EnableWindow(self.btn_proj_open, !self.projects.is_empty());
+        let _ = EnableWindow(self.btn_proj_config, !self.projects.is_empty());
 
         let count = GetMenuItemCount(Some(self.proj_menu));
         for _ in 0..count {
@@ -1119,6 +1156,20 @@ impl PiruWampApp {
             return;
         }
         self.open_with_selected_editor(&hosts_path.to_string_lossy());
+    }
+
+    fn open_hosts_with_notepad_pp(&mut self) {
+        let hosts_path = config().hosts_file();
+        if !hosts_path.exists() {
+            self.show_alert(
+                "Archivo hosts no encontrado",
+                &format!("No se encontro el archivo hosts en:\n{}", hosts_path.display()),
+            );
+            return;
+        }
+        if let Err(msg) = open_file_in_editor(&hosts_path.to_string_lossy(), "notepad++") {
+            self.show_alert("Notepad++", &msg);
+        }
     }
 
     fn open_localhost(&mut self) {
@@ -1616,6 +1667,139 @@ impl PiruWampApp {
             let _ = PostMessageW(Some(b_cancel), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
             let _ = SetFocus(Some(edit));
             self.hwnd_create_proj = Some(hwnd);
+        }
+    }
+
+    fn open_project_config_window(&mut self, project_name: &str) {
+        self.proj_config_target = Some(project_name.to_string());
+        unsafe {
+            if let Some(h) = self.hwnd_proj_config {
+                if IsWindow(Some(h)).as_bool() {
+                    let _ = DestroyWindow(h);
+                }
+            }
+            let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
+            let cls = to_wide("PiruWampSubWinClass");
+            Self::register_sub_class(hinstance, &cls);
+
+            let title = to_wide(&format!("Configurar Proyecto: {}", project_name));
+            let hwnd = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                PCWSTR(cls.as_ptr()),
+                PCWSTR(title.as_ptr()),
+                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+                230,
+                200,
+                440,
+                215,
+                Some(self.hwnd),
+                None,
+                Some(hinstance),
+                None,
+            )
+            .unwrap_or_default();
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
+            apply_win11_window_style(hwnd);
+
+            let lbl_cls = to_wide("STATIC");
+            let lbl_txt = to_wide("Subcarpeta DocumentRoot (ej. public para Laravel, vacio = raiz):");
+            let lbl = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                PCWSTR(lbl_cls.as_ptr()),
+                PCWSTR(lbl_txt.as_ptr()),
+                WS_CHILD | WS_VISIBLE,
+                16,
+                14,
+                396,
+                20,
+                Some(hwnd),
+                None,
+                Some(hinstance),
+                None,
+            )
+            .unwrap_or_default();
+            let _ = PostMessageW(Some(lbl), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
+
+            let current_sub = config().get_project_docroot(project_name);
+            let edit_cls = to_wide("EDIT");
+            let edit = CreateWindowExW(
+                WS_EX_CLIENTEDGE,
+                PCWSTR(edit_cls.as_ptr()),
+                PCWSTR(to_wide(&current_sub).as_ptr()),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(0x0080),
+                16,
+                40,
+                392,
+                26,
+                Some(hwnd),
+                Some(HMENU(ID_PROJ_CFG_SUBPATH as _)),
+                Some(hinstance),
+                None,
+            )
+            .unwrap_or_default();
+            let _ = PostMessageW(Some(edit), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
+
+            let btn_cls = to_wide("BUTTON");
+            let presets = [
+                ("Raiz (/)", ID_PROJ_CFG_PRESET_ROOT, 16, 90),
+                ("public (Laravel)", ID_PROJ_CFG_PRESET_PUBLIC, 114, 130),
+                ("web", ID_PROJ_CFG_PRESET_WEB, 252, 70),
+            ];
+            for (lbl, id, x, w) in presets {
+                let b = CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    PCWSTR(btn_cls.as_ptr()),
+                    PCWSTR(to_wide(lbl).as_ptr()),
+                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                    x,
+                    78,
+                    w,
+                    26,
+                    Some(hwnd),
+                    Some(HMENU(id as _)),
+                    Some(hinstance),
+                    None,
+                )
+                .unwrap_or_default();
+                let _ = PostMessageW(Some(b), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
+            }
+
+            let b_save = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                PCWSTR(btn_cls.as_ptr()),
+                PCWSTR(to_wide("Guardar y Aplicar").as_ptr()),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
+                172,
+                130,
+                140,
+                28,
+                Some(hwnd),
+                Some(HMENU(ID_PROJ_CFG_SAVE as _)),
+                Some(hinstance),
+                None,
+            )
+            .unwrap_or_default();
+            let _ = PostMessageW(Some(b_save), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
+
+            let b_cancel = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                PCWSTR(btn_cls.as_ptr()),
+                PCWSTR(to_wide("Cancelar").as_ptr()),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
+                320,
+                130,
+                88,
+                28,
+                Some(hwnd),
+                Some(HMENU(ID_PROJ_CFG_CANCEL as _)),
+                Some(hinstance),
+                None,
+            )
+            .unwrap_or_default();
+            let _ = PostMessageW(Some(b_cancel), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
+
+            let _ = SetFocus(Some(edit));
+            self.hwnd_proj_config = Some(hwnd);
         }
     }
 
@@ -2410,6 +2594,19 @@ impl PiruWampApp {
                     open_path_in_shell(&url);
                 }
             },
+            ID_PROJ_CONFIG => unsafe {
+                let idx = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+                    self.combo_projects,
+                    CB_GETCURSEL,
+                    None,
+                    None,
+                )
+                .0;
+                if idx >= 0 && (idx as usize) < self.projects.len() {
+                    let proj = self.projects[idx as usize].clone();
+                    self.open_project_config_window(&proj);
+                }
+            },
             ID_LOG_PHP => {
                 let log_file = config().tmp_path().join("php_errors.log");
                 if log_file.exists() {
@@ -2463,6 +2660,9 @@ impl PiruWampApp {
             }
             ID_PROJ_HOSTS | IDM_LOC_HOSTS => {
                 self.open_hosts_file();
+            }
+            ID_PROJ_HOSTS_NPP | IDM_LOC_HOSTS_NPP => {
+                self.open_hosts_with_notepad_pp();
             }
             ID_LOC_OPEN_DATA => {
                 open_path_in_shell(&config().data_path().to_string_lossy());
@@ -2540,6 +2740,39 @@ impl PiruWampApp {
             }
             IDM_MARIADB_VERSIONS => self.open_repo_window(ComponentKind::MariaDb),
             IDM_PMA_VERSIONS => self.open_repo_window(ComponentKind::PhpMyAdmin),
+            IDM_PMA_INSTALL_THEME => {
+                if let Some(pma_dir) = config().phpmyadmin_path() {
+                    let alert = self.pending_alert.clone();
+                    let hwnd_raw = self.hwnd.0 as isize;
+                    thread::spawn(move || {
+                        let res = Repository::install_phpmyadmin_theme(&pma_dir);
+                        let msg = match res {
+                            Ok(_) => (
+                                "Tema phpMyAdmin".to_string(),
+                                "Tema Pirulug instalado y activado correctamente en phpMyAdmin."
+                                    .to_string(),
+                            ),
+                            Err(e) => ("Error instalando tema".to_string(), e),
+                        };
+                        if let Ok(mut g) = alert.lock() {
+                            *g = Some(msg);
+                        }
+                        unsafe {
+                            let _ = PostMessageW(
+                                Some(HWND(hwnd_raw as _)),
+                                WM_TRAY_WAKE,
+                                WPARAM(0),
+                                LPARAM(0),
+                            );
+                        }
+                    });
+                } else {
+                    self.show_alert(
+                        "phpMyAdmin no configurado",
+                        "Primero instala o activa una version de phpMyAdmin.",
+                    );
+                }
+            }
             IDM_INSIGHTS => self.open_insights_window(),
             IDM_ABOUT => self.show_alert(
                 "Acerca de PiruWamp",
@@ -2550,20 +2783,34 @@ impl PiruWampApp {
                     let name = Self::get_child_text(h, ID_CREATE_PROJ_EDIT as i32);
                     match VHostManager::create_project(&name) {
                         Ok(_) => {
+                            let clean_name = name.trim().to_string();
+                            let db_res = self.mariadb.create_database(&clean_name);
                             self.projects = VHostManager::list_projects();
                             self.update_projects_ui();
                             let restarted = self.apache_running.load(Ordering::SeqCst);
                             self.restart_apache_if_running();
+                            self.refresh_service_flags();
+                            self.update_service_buttons();
                             let _ = DestroyWindow(h);
                             self.hwnd_create_proj = None;
-                            let msg = if restarted {
+                            let mut msg = if restarted {
                                 format!(
                                     "Proyecto '{}' creado correctamente. Apache se ha reiniciado para aplicar el virtual host.",
-                                    name.trim()
+                                    clean_name
                                 )
                             } else {
-                                format!("Proyecto '{}' creado correctamente.", name.trim())
+                                format!("Proyecto '{}' creado correctamente.", clean_name)
                             };
+                            match db_res {
+                                Ok(_) => msg.push_str(&format!(
+                                    "\nBase de datos '{}' creada en MariaDB.",
+                                    clean_name
+                                )),
+                                Err(e) => msg.push_str(&format!(
+                                    "\nAviso: no se pudo crear la base de datos ({}).",
+                                    e
+                                )),
+                            }
                             self.show_alert("Proyecto Creado", &msg);
                         }
                         Err(e) => self.show_alert("Error", &e),
@@ -2572,6 +2819,78 @@ impl PiruWampApp {
             },
             ID_CREATE_PROJ_CANCEL => unsafe {
                 if let Some(h) = self.hwnd_create_proj.take() {
+                    let _ = DestroyWindow(h);
+                }
+            },
+            ID_PROJ_CFG_PRESET_ROOT | ID_PROJ_CFG_PRESET_PUBLIC | ID_PROJ_CFG_PRESET_WEB => unsafe {
+                if let Some(h) = self.hwnd_proj_config {
+                    let val = match id {
+                        ID_PROJ_CFG_PRESET_PUBLIC => "public",
+                        ID_PROJ_CFG_PRESET_WEB => "web",
+                        _ => "",
+                    };
+                    if let Ok(edit) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(
+                        Some(h),
+                        ID_PROJ_CFG_SUBPATH as i32,
+                    ) {
+                        let w = to_wide(val);
+                        let _ = SetWindowTextW(edit, PCWSTR(w.as_ptr()));
+                    }
+                }
+            },
+            ID_PROJ_CFG_SAVE => unsafe {
+                if let (Some(h), Some(proj)) = (self.hwnd_proj_config, self.proj_config_target.clone()) {
+                    let raw = Self::get_child_text(h, ID_PROJ_CFG_SUBPATH as i32);
+                    let clean = raw
+                        .trim()
+                        .trim_matches(|c| c == '/' || c == '\\')
+                        .replace('\\', "/");
+                    if clean.split('/').any(|p| p == "..") {
+                        self.show_alert("Ruta invalida", "No se permite usar '..' en la subcarpeta.");
+                        return;
+                    }
+                    let mut target_path = config().www_path().join(&proj);
+                    if !clean.is_empty() {
+                        for part in clean.split('/').filter(|s| !s.is_empty() && *s != ".") {
+                            target_path = target_path.join(part);
+                        }
+                    }
+                    if !target_path.is_dir() {
+                        self.show_alert(
+                            "Carpeta no encontrada",
+                            &format!(
+                                "La carpeta no existe:\n{}\nCrea la carpeta antes de asignarla como DocumentRoot.",
+                                target_path.display()
+                            ),
+                        );
+                        return;
+                    }
+                    config().set_project_docroot(&proj, &clean);
+                    VHostManager::sync_sites();
+                    let restarted = self.apache_running.load(Ordering::SeqCst);
+                    self.restart_apache_if_running();
+                    let _ = DestroyWindow(h);
+                    self.hwnd_proj_config = None;
+                    self.proj_config_target = None;
+                    let msg = if restarted {
+                        format!(
+                            "DocumentRoot de '{}.test' actualizado a:\n{}\nApache se ha reiniciado para aplicar el cambio.",
+                            proj,
+                            target_path.display()
+                        )
+                    } else {
+                        format!(
+                            "DocumentRoot de '{}.test' actualizado a:\n{}",
+                            proj,
+                            target_path.display()
+                        )
+                    };
+                    self.show_alert("Proyecto Configurado", &msg);
+                }
+            },
+            ID_PROJ_CFG_CANCEL => unsafe {
+                if let Some(h) = self.hwnd_proj_config.take() {
+                    self.proj_config_target = None;
                     let _ = DestroyWindow(h);
                 }
             },
@@ -2905,6 +3224,9 @@ unsafe extern "system" fn sub_wnd_proc(
             WM_CLOSE => {
                 if app.hwnd_create_proj == Some(hwnd) {
                     app.hwnd_create_proj = None;
+                } else if app.hwnd_proj_config == Some(hwnd) {
+                    app.hwnd_proj_config = None;
+                    app.proj_config_target = None;
                 } else if app.hwnd_extensions == Some(hwnd) {
                     app.hwnd_extensions = None;
                 } else if app.hwnd_insights == Some(hwnd) {

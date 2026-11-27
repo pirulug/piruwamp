@@ -39,11 +39,15 @@ impl PHPManager {
 
         let new_ext_dir = php_path.join("ext").to_string_lossy().replace('\\', "/");
 
-        let re_ext_ext = Regex::new(r#"(?m)^;?extension_dir\s*=\s*"ext""#).unwrap();
-        let re_ext_dot = Regex::new(r#"(?m)^;?extension_dir\s*=\s*"\./""#).unwrap();
-        let re_ext_any = Regex::new(r"(?m)^extension_dir\s*=").unwrap();
+        let re_ext_active = Regex::new(r"(?m)^extension_dir\s*=.*$").unwrap();
+        let re_ext_ext = Regex::new(r#"(?m)^;?extension_dir\s*=\s*"ext".*$"#).unwrap();
+        let re_ext_dot = Regex::new(r#"(?m)^;?extension_dir\s*=\s*"\./".*$"#).unwrap();
 
-        if re_ext_ext.is_match(&content) {
+        if re_ext_active.is_match(&content) {
+            content = re_ext_active
+                .replace_all(&content, format!("extension_dir = \"{}\"", new_ext_dir))
+                .to_string();
+        } else if re_ext_ext.is_match(&content) {
             content = re_ext_ext
                 .replace_all(&content, format!("extension_dir = \"{}\"", new_ext_dir))
                 .to_string();
@@ -51,7 +55,7 @@ impl PHPManager {
             content = re_ext_dot
                 .replace_all(&content, format!("extension_dir = \"{}\"", new_ext_dir))
                 .to_string();
-        } else if !re_ext_any.is_match(&content) {
+        } else {
             content = content.replace("[PHP]", &format!("[PHP]\nextension_dir = \"{}\"", new_ext_dir));
         }
 

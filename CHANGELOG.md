@@ -12,11 +12,15 @@ Todos los cambios relevantes de PiruWamp (Rust Edition) se documentan en este ar
 
 ### Agregado
 
-- Boton **Hosts** en la barra de proyectos y opcion **Abrir Archivo Hosts** en el menu **Ubicaciones** para abrir directamente `drivers/etc/hosts`.
+- Ventana de configuracion por proyecto (**Configurar**) para cambiar la subcarpeta `DocumentRoot` (ej. `public` para Laravel, `web` o raiz) con reinicio automatico de Apache.
+- Creacion automatica de la base de datos en MariaDB con el mismo nombre al crear un proyecto (`MariaDBService::create_database`).
+- Instalacion automatica y manual del tema **Pirulug** (`pirulug/pma-pirulug-theme`) para **phpMyAdmin** (`$cfg['ThemeDefault'] = 'pirulug'`).
+- Boton **Hosts** y boton **Hosts N++** en la barra de proyectos (y opciones en el menu **Ubicaciones**) para abrir `drivers/etc/hosts` directamente o con **Notepad++**.
 - Selector de editor de texto configurable (`Notepad` o `Notepad++`) en el menu **Sistema** con persistencia en `etc/config.conf` (`text_editor`), deteccion automatica de `notepad++.exe` y apertura de `hosts`, `php.ini`, `httpd.conf`, `my.ini` y logs.
 
 ### Corregido
 
+- Actualizacion automatica de `extension_dir` en `php.ini` cuando la carpeta de PiruWamp cambia de ubicacion (corrige el error de extension `mysqli` faltante en phpMyAdmin).
 - Bloqueo ("No responde") en el bucle de mensajes Win32 causado por re-entrancia de `Mutex` en `WM_PAINT` / `WM_TIMER` / `WM_COMMAND`, resuelto usando `GWLP_USERDATA` y proteccion `in_modal`.
 - Advertencias de compilacion en `theme.rs`, `app.rs` y `live_monitor.rs`.
 

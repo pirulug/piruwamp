@@ -564,6 +564,12 @@ impl Repository {
 
         if kind == ComponentKind::PhpMyAdmin {
             Self::configure_phpmyadmin_autologin(&target_dir);
+            if let Err(e) = Self::install_phpmyadmin_theme(&target_dir) {
+                logger().log(
+                    &format!("Aviso instalando tema Pirulug en phpMyAdmin: {}", e),
+                    "Repo",
+                );
+            }
         }
 
         let _ = fs::remove_dir_all(&tmp_dir);
@@ -654,6 +660,138 @@ impl Repository {
             .unwrap()
             .replace_all(&content, "['AllowNoPassword'] = true")
             .to_string()
+    }
+
+    pub fn install_phpmyadmin_theme(target_dir: &Path) -> Result<(), String> {
+        const THEME_ZIP_URL: &str =
+            "https://github.com/pirulug/pma-pirulug-theme/archive/refs/heads/master.zip";
+
+        let mut pma_path = target_dir.to_path_buf();
+        if !pma_path.join("index.php").exists() {
+            if let Ok(entries) = fs::read_dir(target_dir) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() && p.join("index.php").exists() {
+                        pma_path = p;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if !pma_path.join("index.php").exists() {
+            return Err("No se encontro una instalacion valida de phpMyAdmin".to_string());
+        }
+
+        let themes_dir = if pma_path.join("public").join("themes").exists() {
+            pma_path.join("public").join("themes")
+        } else {
+            pma_path.join("themes")
+        };
+        fs::create_dir_all(&themes_dir)
+            .map_err(|e| format!("Error creando carpeta themes: {}", e))?;
+
+        let tmp_dir = config()
+            .wamp_root
+            .join("etc")
+            .join("temp")
+            .join("pma_theme_dl");
+        if tmp_dir.exists() {
+            let _ = fs::remove_dir_all(&tmp_dir);
+        }
+        fs::create_dir_all(&tmp_dir)
+            .map_err(|e| format!("Error creando carpeta temporal: {}", e))?;
+
+        let zip_path = tmp_dir.join("pma-pirulug-theme.zip");
+        let extract_dir = tmp_dir.join("extracted");
+
+        logger().log("Descargando tema Pirulug para phpMyAdmin...", "Repo");
+        let resp = ureq::get(THEME_ZIP_URL)
+            .timeout(Duration::from_secs(30))
+            .set("User-Agent", "PiruWamp/1.0")
+            .call()
+            .map_err(|e| format!("Error descargando tema: {}", e))?;
+
+        let mut reader = resp.into_reader();
+        let mut out =
+            fs::File::create(&zip_path).map_err(|e| format!("Error creando ZIP: {}", e))?;
+        let mut buf = [0u8; 65536];
+        loop {
+            let n = reader
+                .read(&mut buf)
+                .map_err(|e| format!("Error leyendo descarga: {}", e))?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&buf[..n])
+                .map_err(|e| format!("Error escribiendo ZIP: {}", e))?;
+        }
+        drop(out);
+
+        let file = fs::File::open(&zip_path).map_err(|e| format!("Error abriendo ZIP: {}", e))?;
+        let mut archive =
+            zip::ZipArchive::new(file).map_err(|e| format!("ZIP de tema invalido: {}", e))?;
+        archive
+            .extract(&extract_dir)
+            .map_err(|e| format!("Error extrayendo tema: {}", e))?;
+
+        let mut source_dir = extract_dir.clone();
+        if let Ok(entries) = fs::read_dir(&extract_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() && p.join("theme.json").exists() {
+                    source_dir = p;
+                    break;
+                }
+            }
+        }
+        if !source_dir.join("theme.json").exists() {
+            let _ = fs::remove_dir_all(&tmp_dir);
+            return Err("No se encontro theme.json en el repositorio descargado".to_string());
+        }
+
+        let dest_dir = themes_dir.join("pirulug");
+        if dest_dir.exists() {
+            let _ = fs::remove_dir_all(&dest_dir);
+        }
+        copy_dir_all(&source_dir, &dest_dir)
+            .map_err(|e| format!("Error instalando tema en {}: {}", dest_dir.display(), e))?;
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+
+        let config_file = pma_path.join("config.inc.php");
+        let sample_file = pma_path.join("config.sample.inc.php");
+        if !config_file.exists() && sample_file.exists() {
+            let _ = fs::copy(&sample_file, &config_file);
+        }
+        if config_file.exists() {
+            if let Ok(content) = fs::read_to_string(&config_file) {
+                let updated = Self::set_phpmyadmin_theme_default(&content, "pirulug");
+                let _ = fs::write(&config_file, updated);
+            }
+        }
+
+        logger().log(
+            &format!("Tema Pirulug instalado y activado en {}", dest_dir.display()),
+            "Repo",
+        );
+        Ok(())
+    }
+
+    fn set_phpmyadmin_theme_default(raw: &str, theme_name: &str) -> String {
+        let re = Regex::new(r"\$cfg\['ThemeDefault'\]\s*=\s*'[^']*';").unwrap();
+        let replacement = format!("$cfg['ThemeDefault'] = '{}';", theme_name);
+        if re.is_match(raw) {
+            re.replace_all(raw, replacement.as_str()).to_string()
+        } else {
+            let mut out = raw.to_string();
+            if !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(&replacement);
+            out.push('\n');
+            out
+        }
     }
 }
 

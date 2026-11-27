@@ -14,11 +14,14 @@ impl VHostManager {
     }
 
     pub fn generate_vhost_config(project_name: &str) -> String {
-        let project_dir = config()
-            .www_path()
-            .join(project_name)
-            .to_string_lossy()
-            .replace('\\', "/");
+        let mut path = config().www_path().join(project_name);
+        let sub = config().get_project_docroot(project_name);
+        if !sub.is_empty() {
+            for part in sub.split(['/', '\\']).filter(|s| !s.is_empty() && *s != ".") {
+                path = path.join(part);
+            }
+        }
+        let project_dir = path.to_string_lossy().replace('\\', "/");
 
         format!(
             "<VirtualHost *:80>\n    \

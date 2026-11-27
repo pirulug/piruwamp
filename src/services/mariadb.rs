@@ -222,4 +222,75 @@ impl MariaDBService {
             Err(e) => logger().log(&format!("Error actualizando my.ini: {}", e), self.name),
         }
     }
+
+    pub fn create_database(&self, db_name: &str) -> Result<(), String> {
+        let clean = db_name.trim();
+        if clean.is_empty()
+            || !clean
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err("Nombre de base de datos invalido".to_string());
+        }
+
+        let mariadb_dir = config()
+            .mariadb_path()
+            .ok_or_else(|| "MariaDB no esta configurado".to_string())?;
+        let bin_dir = mariadb_dir.join("bin");
+        let client_exe = ["mariadb.exe", "mysql.exe"]
+            .into_iter()
+            .map(|name| bin_dir.join(name))
+            .find(|p| p.exists())
+            .ok_or_else(|| "No se encontro mariadb.exe ni mysql.exe en bin/".to_string())?;
+
+        if !self.is_running() {
+            if is_port_in_use(3306) {
+                return Err(
+                    "El puerto 3306 ya esta en uso por otro programa. No se pudo iniciar MariaDB."
+                        .to_string(),
+                );
+            }
+            if !self.start() {
+                return Err("No se pudo iniciar MariaDB para crear la base de datos.".to_string());
+            }
+            let mut ready = false;
+            for _ in 0..20 {
+                if std::net::TcpStream::connect(("127.0.0.1", 3306)).is_ok() {
+                    ready = true;
+                    break;
+                }
+                thread::sleep(Duration::from_millis(250));
+            }
+            if !ready {
+                return Err("MariaDB tardo demasiado en aceptar conexiones en el puerto 3306.".to_string());
+            }
+        }
+
+        let sql = format!(
+            "CREATE DATABASE IF NOT EXISTS `{}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;",
+            clean
+        );
+
+        let output = silent_command(&client_exe)
+            .args(["-h", "127.0.0.1", "-P", "3306", "-u", "root", "-e", &sql])
+            .output()
+            .map_err(|e| format!("Error ejecutando cliente MariaDB: {}", e))?;
+
+        if output.status.success() {
+            logger().log(
+                &format!("Base de datos '{}' creada correctamente", clean),
+                self.name,
+            );
+            Ok(())
+        } else {
+            let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let msg = if err.is_empty() {
+                format!("No se pudo crear la base de datos '{}'", clean)
+            } else {
+                format!("Error creando base de datos '{}': {}", clean, err)
+            };
+            logger().log(&msg, self.name);
+            Err(msg)
+        }
+    }
 }

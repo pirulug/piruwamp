@@ -420,6 +420,26 @@ impl Config {
     pub fn set_text_editor(&self, editor: &str) {
         self.set_value("text_editor", editor.trim());
     }
+
+    pub fn get_project_docroot(&self, project_name: &str) -> String {
+        let key = format!("project_docroot_{}", project_name.trim());
+        self.get_value(&key)
+            .map(|v| {
+                v.trim()
+                    .trim_matches(|c| c == '/' || c == '\\')
+                    .to_string()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn set_project_docroot(&self, project_name: &str, subpath: &str) {
+        let key = format!("project_docroot_{}", project_name.trim());
+        let clean = subpath
+            .trim()
+            .trim_matches(|c| c == '/' || c == '\\')
+            .replace('\\', "/");
+        self.set_value(&key, &clean);
+    }
 }
 
 static CONFIG: OnceLock<Config> = OnceLock::new();
