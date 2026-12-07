@@ -16,28 +16,30 @@ pub fn is_admin() -> bool {
     unsafe { IsUserAnAdmin() != 0 }
 }
 
-pub fn elevate_self() {
+pub fn run_self_elevated_sync(arg: &str) -> bool {
     let exe = match std::env::current_exe() {
         Ok(p) => p,
-        Err(_) => return,
+        Err(_) => return false,
     };
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let params = args.join(" ");
-
     let op = to_wide("runas");
     let file = to_wide(&exe.to_string_lossy());
-    let wide_params = to_wide(&params);
+    let params = to_wide(arg);
 
-    unsafe {
+    let res = unsafe {
         ShellExecuteW(
             std::ptr::null_mut(),
             op.as_ptr(),
             file.as_ptr(),
-            wide_params.as_ptr(),
+            params.as_ptr(),
             std::ptr::null(),
-            SW_SHOWNORMAL,
-        );
+            0, // SW_HIDE
+        )
+    };
+    if (res as isize) > 32 {
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        return true;
     }
+    false
 }
 
 pub fn silent_command<S: AsRef<OsStr>>(program: S) -> Command {

@@ -11,7 +11,9 @@ use windows_sys::Win32::System::Threading::{CreateMutexW, OpenEventW, SetEvent};
 
 use crate::core::config::config;
 use crate::core::logger::logger;
-use crate::core::utils::{elevate_self, is_admin, to_wide};
+use crate::core::utils::to_wide;
+use crate::managers::hosts::HostsManager;
+use crate::managers::vhost::VHostManager;
 use crate::ui::app::PiruWampApp;
 
 fn resolve_icon_path() -> Option<PathBuf> {
@@ -29,8 +31,10 @@ fn main() {
         logger().log(&format!("Panico no controlado: {}", info), "CRASH");
     }));
 
-    if !is_admin() {
-        elevate_self();
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--sync-hosts") {
+        let projects = VHostManager::list_projects();
+        let _ = HostsManager::sync_hosts(&projects, false);
         return;
     }
 
@@ -53,7 +57,6 @@ fn main() {
         return;
     }
 
-    let args: Vec<String> = std::env::args().collect();
     let start_minimized = args.iter().any(|a| a == "--minimized" || a == "--tray");
 
     logger().log("Iniciando aplicacion PiruWamp (Rust + Win32)...", "System");

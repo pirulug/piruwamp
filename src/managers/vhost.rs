@@ -38,6 +38,14 @@ impl VHostManager {
     }
 
     pub fn sync_sites() {
+        Self::sync_sites_with_hosts(true);
+    }
+
+    pub fn sync_sites_no_uac() {
+        Self::sync_sites_with_hosts(false);
+    }
+
+    pub fn sync_sites_with_hosts(allow_uac: bool) {
         let sites_dir = Self::get_sites_enabled_dir();
         let www_path = config().www_path();
         let formatted_www = www_path.to_string_lossy().replace('\\', "/");
@@ -82,7 +90,6 @@ impl VHostManager {
             let conf_path = sites_dir.join(format!("auto.{}.test.conf", proj));
             let content = Self::generate_vhost_config(proj);
             let _ = fs::write(&conf_path, content);
-            HostsManager::add_to_hosts(proj);
         }
 
         if let Ok(entries) = fs::read_dir(&sites_dir) {
@@ -95,12 +102,13 @@ impl VHostManager {
                         .to_string();
                     if !current_projects.contains(&proj) {
                         let _ = fs::remove_file(entry.path());
-                        HostsManager::remove_from_hosts(&proj);
                         logger().log(&format!("Eliminado vhost huerfano: {}", file_name), "Sites");
                     }
                 }
             }
         }
+
+        let _ = HostsManager::sync_hosts(&current_projects, allow_uac);
     }
 
     pub fn validate_project_name(project_name: &str) -> Result<String, String> {

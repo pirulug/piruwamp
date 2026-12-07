@@ -23,13 +23,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL,
     CB_SETCURSEL, CheckMenuItem, CreateMenu, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetMessageW, GetWindowLongPtrW,
-    GetWindowTextLengthW, GetWindowTextW, HICON, HMENU, IDC_ARROW, IDI_APPLICATION, IMAGE_ICON,
-    IsIconic, IsWindow, LBS_NOTIFY, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, LR_DEFAULTSIZE,
-    LR_LOADFROMFILE, LoadCursorW, LoadIconW, LoadImageW, MB_ICONINFORMATION, MB_OK, MF_CHECKED,
-    MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MessageBoxW, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SW_HIDE, SW_RESTORE, SW_SHOW, SetForegroundWindow, SetMenu,
-    SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
+    DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetMessageW, GetSystemMetrics,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HICON, HMENU,
+    IDC_ARROW, IDI_APPLICATION, IMAGE_ICON, IsIconic, IsWindow, LBS_NOTIFY, LB_ADDSTRING,
+    LB_GETCURSEL, LB_RESETCONTENT, LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadCursorW, LoadIconW,
+    LoadImageW, MB_ICONINFORMATION, MB_OK, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING,
+    MF_UNCHECKED, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassExW, SM_CXSCREEN,
+    SM_CYSCREEN, SW_HIDE, SW_RESTORE, SW_SHOW, SetForegroundWindow, SetMenu, SetTimer,
+    SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_PAINT,
     WM_SETFONT, WM_TIMER, WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
     WS_EX_CLIENTEDGE, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
@@ -88,6 +89,9 @@ const ID_LOC_WWW_OPEN: usize = 304;
 const ID_LOC_OPEN_ROOT: usize = 305;
 const ID_LOC_OPEN_DATA: usize = 306;
 const ID_LOC_OPEN_TMP: usize = 307;
+const ID_LOC_EDITOR_NOTEPAD: usize = 308;
+const ID_LOC_EDITOR_NPP: usize = 309;
+const ID_LOC_OPEN_HOSTS: usize = 310;
 
 // Menu IDs
 const IDM_MINIMIZE_TRAY: usize = 1001;
@@ -156,6 +160,7 @@ const ID_PROJ_CFG_PRESET_PUBLIC: usize = 3503;
 const ID_PROJ_CFG_PRESET_WEB: usize = 3504;
 const ID_PROJ_CFG_SAVE: usize = 3505;
 const ID_PROJ_CFG_CANCEL: usize = 3506;
+const ID_ABOUT_CLOSE: usize = 3510;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MainTab {
@@ -230,6 +235,9 @@ pub struct PiruWampApp {
     btn_open_root: HWND,
     btn_open_data: HWND,
     btn_open_tmp: HWND,
+    btn_loc_notepad: HWND,
+    btn_loc_npp: HWND,
+    btn_loc_hosts: HWND,
 
     // Secondary windows
     hwnd_create_proj: Option<HWND>,
@@ -245,6 +253,7 @@ pub struct PiruWampApp {
     repo_kind: Option<ComponentKind>,
     repo_items: Vec<(String, String, bool, bool)>,
     repo_dl: Arc<Mutex<DownloadState>>,
+    repo_refresh_done: Arc<AtomicBool>,
 
     hwnd_setup: Option<HWND>,
     setup_options: Vec<ServiceOption>,
@@ -253,6 +262,7 @@ pub struct PiruWampApp {
 
     hwnd_proj_config: Option<HWND>,
     proj_config_target: Option<String>,
+    hwnd_about: Option<HWND>,
 }
 
 unsafe impl Send for PiruWampApp {}
@@ -284,16 +294,23 @@ impl PiruWampApp {
             };
             RegisterClassExW(&wc);
 
+            let screen_w = GetSystemMetrics(SM_CXSCREEN);
+            let screen_h = GetSystemMetrics(SM_CYSCREEN);
+            let win_w = 720;
+            let win_h = 676;
+            let pos_x = ((screen_w - win_w) / 2).max(40);
+            let pos_y = ((screen_h - win_h) / 2).max(30);
+
             let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 PCWSTR(class_name.as_ptr()),
                 PCWSTR(window_title.as_ptr()),
                 style,
-                160,
-                100,
-                720,
-                650,
+                pos_x,
+                pos_y,
+                win_w,
+                win_h,
                 None,
                 None,
                 Some(hinstance),
@@ -473,6 +490,9 @@ impl PiruWampApp {
             btn_open_root: HWND::default(),
             btn_open_data: HWND::default(),
             btn_open_tmp: HWND::default(),
+            btn_loc_notepad: HWND::default(),
+            btn_loc_npp: HWND::default(),
+            btn_loc_hosts: HWND::default(),
             hwnd_create_proj: None,
             hwnd_extensions: None,
             ext_list: Vec::new(),
@@ -484,12 +504,14 @@ impl PiruWampApp {
             repo_kind: None,
             repo_items: Vec::new(),
             repo_dl: Arc::new(Mutex::new(DownloadState::default())),
+            repo_refresh_done: Arc::new(AtomicBool::new(false)),
             hwnd_setup: None,
             setup_options,
             setup_selections,
             setup_dl: Arc::new(Mutex::new(DownloadState::default())),
             hwnd_proj_config: None,
             proj_config_target: None,
+            hwnd_about: None,
         };
 
         if setup_required {
@@ -764,7 +786,11 @@ impl PiruWampApp {
         self.btn_qa_pma = self.create_btn(hinstance, "phpMyAdmin", ID_QA_PHPMYADMIN, 350, 230, 152, 30, false);
         self.btn_qa_create = self.create_btn(hinstance, "Crear Proyecto", ID_QA_CREATE_PROJ, 510, 230, 164, 30, true);
 
-        // Projects bar
+        // Projects card (2 balanced rows)
+        self.btn_proj_refresh = self.create_btn(hinstance, "Refrescar", ID_PROJ_REFRESH, 434, 290, 78, 24, false);
+        self.btn_proj_hosts = self.create_btn(hinstance, "Hosts", ID_PROJ_HOSTS, 518, 290, 68, 24, false);
+        self.btn_proj_hosts_npp = self.create_btn(hinstance, "Hosts N++", ID_PROJ_HOSTS_NPP, 592, 290, 82, 24, false);
+
         let combo_cls = to_wide("COMBOBOX");
         self.combo_projects = CreateWindowExW(
             WINDOW_EX_STYLE(0),
@@ -772,8 +798,8 @@ impl PiruWampApp {
             PCWSTR::null(),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(CBS_DROPDOWNLIST as u32) | WS_VSCROLL,
             30,
-            310,
-            234,
+            324,
+            452,
             200,
             Some(self.hwnd),
             Some(HMENU(ID_PROJ_COMBO as _)),
@@ -787,16 +813,13 @@ impl PiruWampApp {
             WPARAM(self.fonts.body.0 as usize),
             LPARAM(1),
         );
-        self.btn_proj_open = self.create_btn(hinstance, "Abrir Sitio", ID_PROJ_OPEN, 270, 308, 74, 28, false);
-        self.btn_proj_config = self.create_btn(hinstance, "Configurar", ID_PROJ_CONFIG, 350, 308, 76, 28, false);
-        self.btn_proj_refresh = self.create_btn(hinstance, "Refrescar", ID_PROJ_REFRESH, 432, 308, 72, 28, false);
-        self.btn_proj_hosts = self.create_btn(hinstance, "Hosts", ID_PROJ_HOSTS, 510, 308, 68, 28, false);
-        self.btn_proj_hosts_npp = self.create_btn(hinstance, "Hosts N++", ID_PROJ_HOSTS_NPP, 584, 308, 90, 28, false);
+        self.btn_proj_open = self.create_btn(hinstance, "Abrir Sitio", ID_PROJ_OPEN, 490, 322, 90, 28, false);
+        self.btn_proj_config = self.create_btn(hinstance, "Configurar", ID_PROJ_CONFIG, 586, 322, 88, 28, false);
 
         // Console header buttons + multiline edit
-        self.btn_log_php = self.create_btn(hinstance, "php_errors.log", ID_LOG_PHP, 386, 360, 102, 24, false);
-        self.btn_log_apache = self.create_btn(hinstance, "Apache error.log", ID_LOG_APACHE, 494, 360, 114, 24, false);
-        self.btn_log_clear = self.create_btn(hinstance, "Limpiar", ID_LOG_CLEAR, 614, 360, 74, 24, false);
+        self.btn_log_php = self.create_btn(hinstance, "php_errors.log", ID_LOG_PHP, 386, 380, 102, 24, false);
+        self.btn_log_apache = self.create_btn(hinstance, "Apache error.log", ID_LOG_APACHE, 494, 380, 114, 24, false);
+        self.btn_log_clear = self.create_btn(hinstance, "Limpiar", ID_LOG_CLEAR, 614, 380, 74, 24, false);
 
         let edit_cls = to_wide("EDIT");
         self.edit_console = CreateWindowExW(
@@ -805,9 +828,9 @@ impl PiruWampApp {
             PCWSTR::null(),
             WS_CHILD | WS_VISIBLE | WS_VSCROLL | WINDOW_STYLE(0x0004 | 0x0040 | 0x0800),
             16,
-            390,
+            410,
             672,
-            188,
+            196,
             Some(self.hwnd),
             Some(HMENU(ID_LOG_CONSOLE as _)),
             Some(hinstance),
@@ -852,6 +875,10 @@ impl PiruWampApp {
         self.btn_open_root = self.create_btn(hinstance, "Abrir", ID_LOC_OPEN_ROOT, 606, 214, 68, 26, false);
         self.btn_open_data = self.create_btn(hinstance, "Abrir", ID_LOC_OPEN_DATA, 606, 248, 68, 26, false);
         self.btn_open_tmp = self.create_btn(hinstance, "Abrir", ID_LOC_OPEN_TMP, 606, 282, 68, 26, false);
+
+        self.btn_loc_notepad = self.create_btn(hinstance, "Usar Notepad", ID_LOC_EDITOR_NOTEPAD, 356, 526, 106, 28, false);
+        self.btn_loc_npp = self.create_btn(hinstance, "Usar Notepad++", ID_LOC_EDITOR_NPP, 468, 526, 114, 28, false);
+        self.btn_loc_hosts = self.create_btn(hinstance, "Abrir Hosts", ID_LOC_OPEN_HOSTS, 588, 526, 86, 28, false);
     }
 
     unsafe fn sync_tab_visibility(&self) {
@@ -889,6 +916,9 @@ impl PiruWampApp {
             self.btn_open_root,
             self.btn_open_data,
             self.btn_open_tmp,
+            self.btn_loc_notepad,
+            self.btn_loc_npp,
+            self.btn_loc_hosts,
         ] {
             let _ = ShowWindow(h, show_loc);
         }
@@ -1000,7 +1030,7 @@ impl PiruWampApp {
         self.mariadb.update_config();
         self.apache.update_configs();
         self.apache.ensure_mod_rewrite();
-        VHostManager::sync_sites();
+        VHostManager::sync_sites_no_uac();
         self.projects = VHostManager::list_projects();
         self.refresh_service_flags();
         unsafe {
@@ -1343,6 +1373,18 @@ impl PiruWampApp {
         }
 
         if let Some(hwnd_r) = self.hwnd_repo {
+            if self.repo_refresh_done.swap(false, Ordering::SeqCst) {
+                unsafe {
+                    if let Ok(btn) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(
+                        Some(hwnd_r),
+                        ID_REPO_REFRESH as i32,
+                    ) {
+                        let _ = SetWindowTextW(btn, PCWSTR(to_wide("Actualizar lista").as_ptr()));
+                        let _ = EnableWindow(btn, true);
+                    }
+                }
+                self.refresh_repo_list();
+            }
             let dl = self.repo_dl.lock().unwrap().clone();
             if dl.active || dl.done {
                 unsafe {
@@ -1410,6 +1452,14 @@ impl PiruWampApp {
         let _ = windows::Win32::Graphics::Gdi::MoveToEx(hdc, 16, 66, None);
         let _ = windows::Win32::Graphics::Gdi::LineTo(hdc, 688, 66);
 
+        // Active tab indicator bar
+        let tab_bar_x1 = if self.active_tab == MainTab::Control { 500 } else { 594 };
+        let tab_bar_x2 = if self.active_tab == MainTab::Control { 586 } else { 688 };
+        let b_tab = CreateSolidBrush(COLORREF(ACCENT_COLOR));
+        let r_tab = RECT { left: tab_bar_x1, top: 54, right: tab_bar_x2, bottom: 57 };
+        let _ = FillRect(hdc, &r_tab, b_tab);
+        let _ = DeleteObject(b_tab.into());
+
         let draw_card = |x1: i32, y1: i32, x2: i32, y2: i32| {
             let old_b = SelectObject(hdc, self.fonts.panel_brush.into());
             let _ = RoundRect(hdc, x1, y1, x2, y2, 10, 10);
@@ -1420,7 +1470,7 @@ impl PiruWampApp {
             draw_card(16, 78, 344, 184);
             draw_card(360, 78, 688, 184);
             draw_card(16, 194, 688, 272);
-            draw_card(16, 282, 688, 348);
+            draw_card(16, 282, 688, 366);
 
             let ap_on = self.apache_running.load(Ordering::SeqCst);
             let db_on = self.mariadb_running.load(Ordering::SeqCst);
@@ -1489,19 +1539,20 @@ impl PiruWampApp {
 
             let _ = SelectObject(hdc, self.fonts.heading.into());
             let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-            let mut r_pr = RECT { left: 30, top: 288, right: 350, bottom: 306 };
+            let mut r_pr = RECT { left: 30, top: 291, right: 350, bottom: 311 };
             let mut t_pr = to_wide(&format!("Proyectos ({})", self.projects.len()));
             DrawTextW(hdc, &mut t_pr, &mut r_pr, DT_LEFT | DT_SINGLELINE);
 
             let _ = SelectObject(hdc, self.fonts.heading.into());
             let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-            let mut r_con = RECT { left: 16, top: 362, right: 300, bottom: 384 };
+            let mut r_con = RECT { left: 16, top: 382, right: 300, bottom: 404 };
             let mut t_con = to_wide("Consola de Eventos");
             DrawTextW(hdc, &mut t_con, &mut r_con, DT_LEFT | DT_SINGLELINE);
         } else {
             draw_card(16, 78, 688, 166);
             draw_card(16, 178, 688, 326);
-            draw_card(16, 338, 688, 480);
+            draw_card(16, 338, 688, 478);
+            draw_card(16, 490, 688, 572);
 
             let _ = SelectObject(hdc, self.fonts.heading.into());
             let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
@@ -1556,11 +1607,118 @@ impl PiruWampApp {
                 let mut tv = to_wide(&ver.unwrap_or_else(|| "No configurado".to_string()));
                 DrawTextW(hdc, &mut tv, &mut rv, DT_LEFT | DT_SINGLELINE);
             }
+
+            let _ = SelectObject(hdc, self.fonts.heading.into());
+            let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
+            let mut r4 = RECT { left: 30, top: 500, right: 500, bottom: 520 };
+            let mut t4 = to_wide("Editor de Texto y Archivo Hosts");
+            DrawTextW(hdc, &mut t4, &mut r4, DT_LEFT | DT_SINGLELINE);
+
+            let ed = config().text_editor();
+            let ed_label = if ed.eq_ignore_ascii_case("notepad++") {
+                "Editor activo: Notepad++"
+            } else {
+                "Editor activo: Bloc de notas (Notepad)"
+            };
+            let _ = SelectObject(hdc, self.fonts.body.into());
+            let _ = SetTextColor(hdc, COLORREF(MUTED_TEXT));
+            let mut r_ed = RECT { left: 30, top: 530, right: 348, bottom: 552 };
+            let mut t_ed = to_wide(ed_label);
+            DrawTextW(hdc, &mut t_ed, &mut r_ed, DT_LEFT | DT_SINGLELINE);
         }
 
         SelectObject(hdc, old_pen);
         let _ = DeleteObject(pen_border.into());
         let _ = EndPaint(self.hwnd, &ps);
+    }
+
+    fn center_over_main(&self, w: i32, h: i32) -> (i32, i32) {
+        let mut rc: RECT = unsafe { zeroed() };
+        if unsafe { GetWindowRect(self.hwnd, &mut rc) }.is_ok() {
+            let cx = (rc.left + rc.right) / 2;
+            let cy = (rc.top + rc.bottom) / 2;
+            return ((cx - w / 2).max(20), (cy - h / 2).max(20));
+        }
+        (220, 160)
+    }
+
+    fn open_about_window(&mut self) {
+        unsafe {
+            if let Some(h) = self.hwnd_about {
+                if IsWindow(Some(h)).as_bool() {
+                    let _ = SetForegroundWindow(h);
+                    return;
+                }
+            }
+            let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
+            let cls = to_wide("PiruWampSubWinClass");
+            Self::register_sub_class(hinstance, &cls);
+
+            let (px, py) = self.center_over_main(380, 210);
+            let hwnd = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                PCWSTR(cls.as_ptr()),
+                PCWSTR(to_wide("Acerca de PiruWamp").as_ptr()),
+                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+                px,
+                py,
+                380,
+                210,
+                Some(self.hwnd),
+                None,
+                Some(hinstance),
+                None,
+            )
+            .unwrap_or_default();
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
+            apply_win11_window_style(hwnd);
+
+            let lbl_cls = to_wide("STATIC");
+            let lines = [
+                ("PiruWamp", self.fonts.heading, 18),
+                ("Edicion Rust + Win32 Nativo", self.fonts.body, 46),
+                ("Gestor WAMP ligero y portatil para Windows.", self.fonts.body, 72),
+                ("Autor: Pirulug", self.fonts.body, 98),
+            ];
+            for (text, font, y) in lines {
+                let lbl = CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    PCWSTR(lbl_cls.as_ptr()),
+                    PCWSTR(to_wide(text).as_ptr()),
+                    WS_CHILD | WS_VISIBLE,
+                    20,
+                    y,
+                    330,
+                    22,
+                    Some(hwnd),
+                    None,
+                    Some(hinstance),
+                    None,
+                )
+                .unwrap_or_default();
+                let _ = PostMessageW(Some(lbl), WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1));
+            }
+
+            let btn_cls = to_wide("BUTTON");
+            let b_close = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                PCWSTR(btn_cls.as_ptr()),
+                PCWSTR(to_wide("Cerrar").as_ptr()),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
+                262,
+                134,
+                88,
+                28,
+                Some(hwnd),
+                Some(HMENU(ID_ABOUT_CLOSE as _)),
+                Some(hinstance),
+                None,
+            )
+            .unwrap_or_default();
+            let _ = PostMessageW(Some(b_close), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
+
+            self.hwnd_about = Some(hwnd);
+        }
     }
 
     fn open_create_project_window(&mut self) {
@@ -1575,14 +1733,15 @@ impl PiruWampApp {
             let cls = to_wide("PiruWampSubWinClass");
             Self::register_sub_class(hinstance, &cls);
 
+            let (px, py) = self.center_over_main(360, 170);
             let title = to_wide("Crear Proyecto");
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 PCWSTR(cls.as_ptr()),
                 PCWSTR(title.as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                260,
-                220,
+                px,
+                py,
                 360,
                 170,
                 Some(self.hwnd),
@@ -1682,14 +1841,15 @@ impl PiruWampApp {
             let cls = to_wide("PiruWampSubWinClass");
             Self::register_sub_class(hinstance, &cls);
 
+            let (px, py) = self.center_over_main(440, 215);
             let title = to_wide(&format!("Configurar Proyecto: {}", project_name));
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 PCWSTR(cls.as_ptr()),
                 PCWSTR(title.as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                230,
-                200,
+                px,
+                py,
                 440,
                 215,
                 Some(self.hwnd),
@@ -1817,13 +1977,14 @@ impl PiruWampApp {
             let cls = to_wide("PiruWampSubWinClass");
             Self::register_sub_class(hinstance, &cls);
 
+            let (px, py) = self.center_over_main(420, 420);
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 PCWSTR(cls.as_ptr()),
                 PCWSTR(to_wide("Extensiones de PHP").as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                240,
-                160,
+                px,
+                py,
                 420,
                 420,
                 Some(self.hwnd),
@@ -1950,13 +2111,14 @@ impl PiruWampApp {
             let cls = to_wide("PiruWampSubWinClass");
             Self::register_sub_class(hinstance, &cls);
 
+            let (px, py) = self.center_over_main(660, 460);
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 PCWSTR(cls.as_ptr()),
                 PCWSTR(to_wide("PiruWamp Insights - Monitor en Vivo").as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                190,
-                140,
+                px,
+                py,
                 660,
                 460,
                 Some(self.hwnd),
@@ -2120,13 +2282,14 @@ impl PiruWampApp {
             Self::register_sub_class(hinstance, &cls);
 
             let height = if kind == ComponentKind::Php { 440 } else { 350 };
+            let (px, py) = self.center_over_main(520, height);
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 PCWSTR(cls.as_ptr()),
                 PCWSTR(to_wide(title).as_ptr()),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                210,
-                160,
+                px,
+                py,
                 520,
                 height,
                 Some(self.hwnd),
@@ -2556,6 +2719,82 @@ impl PiruWampApp {
         String::from_utf16_lossy(&buf[..copied as usize])
     }
 
+    unsafe fn toggle_selected_extension(&mut self) {
+        if let Some(h) = self.hwnd_extensions {
+            if let Ok(lb) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(Some(h), ID_EXT_LIST as i32) {
+                let sel = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+                    lb,
+                    LB_GETCURSEL,
+                    None,
+                    None,
+                )
+                .0;
+                if sel >= 0 && (sel as usize) < self.ext_filtered.len() {
+                    let ext_name = self.ext_filtered[sel as usize].0.clone();
+                    if PHPManager::toggle_extension(&ext_name) {
+                        self.ext_list = PHPManager::get_extensions();
+                        self.refresh_extensions_list();
+                        self.restart_apache_if_running();
+                    }
+                }
+            }
+        }
+    }
+
+    unsafe fn trigger_selected_repo_action(&mut self) {
+        if let (Some(h), Some(kind)) = (self.hwnd_repo, self.repo_kind) {
+            if let Ok(lb) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(Some(h), ID_REPO_LIST as i32) {
+                let sel = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+                    lb,
+                    LB_GETCURSEL,
+                    None,
+                    None,
+                )
+                .0;
+                if sel >= 0 && (sel as usize) < self.repo_items.len() {
+                    let (name, url, is_inst, is_act) = self.repo_items[sel as usize].clone();
+                    if is_act {
+                        return;
+                    }
+                    if is_inst {
+                        SetupManager::set_component_version(kind, &name);
+                        if kind == ComponentKind::Apache {
+                            self.apache.update_configs();
+                            self.apache.ensure_mod_rewrite();
+                        } else if kind == ComponentKind::Php {
+                            PHPManager::update_php_ini();
+                            self.apache.update_configs();
+                            self.restart_apache_if_running();
+                        } else if kind == ComponentKind::MariaDb {
+                            self.mariadb.update_config();
+                        }
+                        self.refresh_repo_list();
+                    } else if !self.repo_dl.lock().unwrap().active {
+                        let state = self.repo_dl.clone();
+                        {
+                            let mut g = state.lock().unwrap();
+                            g.active = true;
+                            g.done = false;
+                            g.progress = 0;
+                        }
+                        thread::spawn(move || {
+                            let ok = Repository::download_and_install(kind, &name, &url, |pct| {
+                                if let Ok(mut g) = state.lock() {
+                                    g.progress = pct;
+                                }
+                            });
+                            if let Ok(mut g) = state.lock() {
+                                g.active = false;
+                                g.done = true;
+                                g.success = ok;
+                            }
+                        });
+                    }
+                }
+            }
+        }
+    }
+
     fn handle_command(&mut self, id: usize, notify_code: u16) {
         match id {
             ID_TAB_CONTROL => {
@@ -2693,19 +2932,24 @@ impl PiruWampApp {
                 }
             }
             IDM_HIDE_TRAY => self.hide_to_tray(true),
-            IDM_EDITOR_NOTEPAD => {
+            IDM_EDITOR_NOTEPAD | ID_LOC_EDITOR_NOTEPAD => {
                 config().set_text_editor("notepad");
                 unsafe {
                     CheckMenuItem(self.sys_menu, IDM_EDITOR_NOTEPAD as u32, MF_CHECKED.0);
                     CheckMenuItem(self.sys_menu, IDM_EDITOR_NPP as u32, MF_UNCHECKED.0);
+                    let _ = InvalidateRect(Some(self.hwnd), None, false);
                 }
             }
-            IDM_EDITOR_NPP => {
+            IDM_EDITOR_NPP | ID_LOC_EDITOR_NPP => {
                 config().set_text_editor("notepad++");
                 unsafe {
                     CheckMenuItem(self.sys_menu, IDM_EDITOR_NOTEPAD as u32, MF_UNCHECKED.0);
                     CheckMenuItem(self.sys_menu, IDM_EDITOR_NPP as u32, MF_CHECKED.0);
+                    let _ = InvalidateRect(Some(self.hwnd), None, false);
                 }
+            }
+            ID_LOC_OPEN_HOSTS => {
+                self.open_hosts_file();
             }
             IDM_EXIT => self.quit_app(),
             IDM_PHP_INI => {
@@ -2774,10 +3018,12 @@ impl PiruWampApp {
                 }
             }
             IDM_INSIGHTS => self.open_insights_window(),
-            IDM_ABOUT => self.show_alert(
-                "Acerca de PiruWamp",
-                "PiruWamp (Rust + Windows-RS Nativo)\nGestor WAMP ligero y portatil para Windows.\nAutor: Pirulug",
-            ),
+            IDM_ABOUT => self.open_about_window(),
+            ID_ABOUT_CLOSE => unsafe {
+                if let Some(h) = self.hwnd_about.take() {
+                    let _ = DestroyWindow(h);
+                }
+            },
             ID_CREATE_PROJ_OK => unsafe {
                 if let Some(h) = self.hwnd_create_proj {
                     let name = Self::get_child_text(h, ID_CREATE_PROJ_EDIT as i32);
@@ -2902,25 +3148,10 @@ impl PiruWampApp {
                 self.refresh_extensions_list();
             }
             ID_EXT_TOGGLE => unsafe {
-                if let Some(h) = self.hwnd_extensions {
-                    if let Ok(lb) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(Some(h), ID_EXT_LIST as i32) {
-                        let sel = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                            lb,
-                            LB_GETCURSEL,
-                            None,
-                            None,
-                        )
-                        .0;
-                        if sel >= 0 && (sel as usize) < self.ext_filtered.len() {
-                            let ext_name = self.ext_filtered[sel as usize].0.clone();
-                            if PHPManager::toggle_extension(&ext_name) {
-                                self.ext_list = PHPManager::get_extensions();
-                                self.refresh_extensions_list();
-                                self.restart_apache_if_running();
-                            }
-                        }
-                    }
-                }
+                self.toggle_selected_extension();
+            },
+            ID_EXT_LIST if notify_code == 2 => unsafe {
+                self.toggle_selected_extension();
             },
             ID_INS_ALL | ID_INS_HTTP | ID_INS_LOG | ID_INS_QUERY | ID_INS_DUMP => {
                 self.insights_filter = match id {
@@ -2980,63 +3211,42 @@ impl PiruWampApp {
                 }
             },
             ID_REPO_REFRESH => {
-                if let Some(kind) = self.repo_kind {
-                    Repository::clear_cache(kind);
-                    self.refresh_repo_list();
+                if let (Some(h), Some(kind)) = (self.hwnd_repo, self.repo_kind) {
+                    unsafe {
+                        if let Ok(btn) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(
+                            Some(h),
+                            ID_REPO_REFRESH as i32,
+                        ) {
+                            let _ = SetWindowTextW(btn, PCWSTR(to_wide("Actualizando...").as_ptr()));
+                            let _ = EnableWindow(btn, false);
+                        }
+                    }
+                    let done_flag = self.repo_refresh_done.clone();
+                    let alert = self.pending_alert.clone();
+                    let hwnd_raw = self.hwnd.0 as isize;
+                    thread::spawn(move || {
+                        if let Err(err) = Repository::refresh_available_versions(kind) {
+                            if let Ok(mut g) = alert.lock() {
+                                *g = Some(("Actualizar lista".to_string(), err));
+                            }
+                        }
+                        done_flag.store(true, Ordering::SeqCst);
+                        unsafe {
+                            let _ = PostMessageW(
+                                Some(HWND(hwnd_raw as _)),
+                                WM_TRAY_WAKE,
+                                WPARAM(0),
+                                LPARAM(0),
+                            );
+                        }
+                    });
                 }
             }
             ID_REPO_ACTION => unsafe {
-                if let (Some(h), Some(kind)) = (self.hwnd_repo, self.repo_kind) {
-                    if let Ok(lb) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(Some(h), ID_REPO_LIST as i32) {
-                        let sel = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                            lb,
-                            LB_GETCURSEL,
-                            None,
-                            None,
-                        )
-                        .0;
-                        if sel >= 0 && (sel as usize) < self.repo_items.len() {
-                            let (name, url, is_inst, is_act) = self.repo_items[sel as usize].clone();
-                            if is_act {
-                                return;
-                            }
-                            if is_inst {
-                                SetupManager::set_component_version(kind, &name);
-                                if kind == ComponentKind::Apache {
-                                    self.apache.update_configs();
-                                    self.apache.ensure_mod_rewrite();
-                                } else if kind == ComponentKind::Php {
-                                    PHPManager::update_php_ini();
-                                    self.apache.update_configs();
-                                    self.restart_apache_if_running();
-                                } else if kind == ComponentKind::MariaDb {
-                                    self.mariadb.update_config();
-                                }
-                                self.refresh_repo_list();
-                            } else if !self.repo_dl.lock().unwrap().active {
-                                let state = self.repo_dl.clone();
-                                {
-                                    let mut g = state.lock().unwrap();
-                                    g.active = true;
-                                    g.done = false;
-                                    g.progress = 0;
-                                }
-                                thread::spawn(move || {
-                                    let ok = Repository::download_and_install(kind, &name, &url, |pct| {
-                                        if let Ok(mut g) = state.lock() {
-                                            g.progress = pct;
-                                        }
-                                    });
-                                    if let Ok(mut g) = state.lock() {
-                                        g.active = false;
-                                        g.done = true;
-                                        g.success = ok;
-                                    }
-                                });
-                            }
-                        }
-                    }
-                }
+                self.trigger_selected_repo_action();
+            },
+            ID_REPO_LIST if notify_code == 2 => unsafe {
+                self.trigger_selected_repo_action();
             },
             ID_REPO_PHP_SAVE => unsafe {
                 if let Some(h) = self.hwnd_repo {
@@ -3227,6 +3437,8 @@ unsafe extern "system" fn sub_wnd_proc(
                 } else if app.hwnd_proj_config == Some(hwnd) {
                     app.hwnd_proj_config = None;
                     app.proj_config_target = None;
+                } else if app.hwnd_about == Some(hwnd) {
+                    app.hwnd_about = None;
                 } else if app.hwnd_extensions == Some(hwnd) {
                     app.hwnd_extensions = None;
                 } else if app.hwnd_insights == Some(hwnd) {

@@ -1,26 +1,29 @@
 use std::fs;
+use std::io::ErrorKind;
 use crate::core::config::config;
 use crate::core::logger::logger;
+use crate::core::utils::{is_admin, run_self_elevated_sync};
 
 pub struct HostsManager;
 
 impl HostsManager {
-    pub fn add_to_hosts(project_name: &str) {
-        let entry = format!("127.0.0.1    {}.test", project_name);
+    pub fn sync_hosts(projects: &[String], allow_uac: bool) -> Result<bool, String> {
         let hosts_path = config().hosts_file();
-
         if !hosts_path.exists() {
-            logger().log(&format!("Archivo hosts no encontrado en {}", hosts_path.display()), "Error");
-            return;
+            let msg = format!("Archivo hosts no encontrado en {}", hosts_path.display());
+            logger().log(&msg, "Error");
+            return Err(msg);
         }
 
-        let content = match fs::read_to_string(&hosts_path) {
-            Ok(c) => c,
-            Err(e) => {
-                logger().log(&format!("Error leyendo archivo hosts: {}", e), "Hosts");
-                return;
-            }
-        };
+        let content = fs::read_to_string(&hosts_path)
+            .map_err(|e| format!("Error leyendo archivo hosts: {}", e))?;
+
+        let mut desired_entries: Vec<String> = projects
+            .iter()
+            .map(|p| format!("127.0.0.1    {}.test", p))
+            .collect();
+        desired_entries.sort();
+        desired_entries.dedup();
 
         let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
         let mut start_idx = None;
@@ -35,67 +38,62 @@ impl HostsManager {
             }
         }
 
-        let domain = format!("{}.test", project_name);
+        let current_block: Vec<String> = match (start_idx, end_idx) {
+            (Some(s), Some(e)) if s < e => lines[s + 1..e]
+                .iter()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect(),
+            _ => Vec::new(),
+        };
+
+        if current_block == desired_entries {
+            return Ok(false);
+        }
+
         match (start_idx, end_idx) {
             (Some(s), Some(e)) if s < e => {
-                let exists = lines[s + 1..e].iter().any(|l| l.contains(&domain));
-                if !exists {
-                    lines.insert(e, entry);
-                }
+                lines.splice(s + 1..e, desired_entries.clone());
             }
             _ => {
-                lines.push(String::new());
-                lines.push("# Start PiruWamp".to_string());
-                lines.push(entry);
-                lines.push("# End PiruWamp".to_string());
+                if !desired_entries.is_empty() {
+                    if !lines.last().map(|l| l.is_empty()).unwrap_or(true) {
+                        lines.push(String::new());
+                    }
+                    lines.push("# Start PiruWamp".to_string());
+                    lines.extend(desired_entries.clone());
+                    lines.push("# End PiruWamp".to_string());
+                }
             }
         }
 
         let mut new_content = lines.join("\n");
         new_content.push('\n');
-        if let Err(e) = fs::write(&hosts_path, new_content) {
-            logger().log(&format!("Error agregando {}.test a hosts: {}", project_name, e), "Hosts");
-        } else {
-            logger().log(&format!("Agregado {}.test a hosts", project_name), "Hosts");
-        }
-    }
 
-    pub fn remove_from_hosts(project_name: &str) {
-        let hosts_path = config().hosts_file();
-        if !hosts_path.exists() {
-            return;
-        }
-
-        let content = match fs::read_to_string(&hosts_path) {
-            Ok(c) => c,
-            Err(_) => return,
-        };
-
-        let domain = format!("{}.test", project_name);
-        let mut inside_block = false;
-        let mut new_lines = Vec::new();
-
-        for line in content.lines() {
-            let trimmed = line.trim();
-            if trimmed == "# Start PiruWamp" {
-                inside_block = true;
-                new_lines.push(line.to_string());
-                continue;
+        match fs::write(&hosts_path, &new_content) {
+            Ok(_) => {
+                logger().log(
+                    &format!("Archivo hosts sincronizado ({} dominios .test)", desired_entries.len()),
+                    "Hosts",
+                );
+                Ok(true)
             }
-            if trimmed == "# End PiruWamp" {
-                inside_block = false;
-                new_lines.push(line.to_string());
-                continue;
+            Err(e) if e.kind() == ErrorKind::PermissionDenied && allow_uac && !is_admin() => {
+                logger().log("Solicitando permisos de administrador para actualizar hosts...", "Hosts");
+                if run_self_elevated_sync("--sync-hosts") {
+                    logger().log("Archivo hosts actualizado con elevacion UAC", "Hosts");
+                    Ok(true)
+                } else {
+                    let msg = "No se otorgaron permisos para actualizar el archivo hosts.".to_string();
+                    logger().log(&msg, "Hosts");
+                    Err(msg)
+                }
             }
-            if inside_block && line.contains(&domain) {
-                logger().log(&format!("Eliminado {}.test de hosts", project_name), "Hosts");
-                continue;
+            Err(e) => {
+                let msg = format!("Error escribiendo archivo hosts: {}", e);
+                logger().log(&msg, "Hosts");
+                Err(msg)
             }
-            new_lines.push(line.to_string());
         }
-
-        let mut new_content = new_lines.join("\n");
-        new_content.push('\n');
-        let _ = fs::write(&hosts_path, new_content);
     }
 }

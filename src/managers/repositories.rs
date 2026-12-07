@@ -12,7 +12,6 @@ use crate::managers::php_manager::copy_dir_all;
 
 static VERSIONS_CACHE: OnceLock<Mutex<BTreeMap<ComponentKind, (Instant, BTreeMap<String, String>)>>> =
     OnceLock::new();
-const CACHE_TTL: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ComponentKind {
@@ -57,24 +56,28 @@ impl ComponentKind {
 pub struct Repository;
 
 impl Repository {
-    pub fn clear_cache(kind: ComponentKind) {
-        if let Some(cache) = VERSIONS_CACHE.get() {
-            if let Ok(mut guard) = cache.lock() {
-                guard.remove(&kind);
-            }
-        }
-    }
-
     pub fn load_available_versions(kind: ComponentKind) -> BTreeMap<String, String> {
         let cache = VERSIONS_CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
         if let Ok(guard) = cache.lock() {
-            if let Some((ts, cached)) = guard.get(&kind) {
-                if ts.elapsed() < CACHE_TTL && !cached.is_empty() {
+            if let Some((_ts, cached)) = guard.get(&kind) {
+                if !cached.is_empty() {
                     return cached.clone();
                 }
             }
         }
 
+        let local = Self::load_versions_from_conf(kind);
+        if !local.is_empty() {
+            if let Ok(mut guard) = cache.lock() {
+                guard.insert(kind, (Instant::now(), local.clone()));
+            }
+            return local;
+        }
+
+        Self::refresh_available_versions(kind).unwrap_or_default()
+    }
+
+    pub fn refresh_available_versions(kind: ComponentKind) -> Result<BTreeMap<String, String>, String> {
         let fetched = match kind {
             ComponentKind::Php => Self::fetch_php_versions_from_api(),
             ComponentKind::Apache => Self::fetch_apache_versions_from_api(),
@@ -84,14 +87,30 @@ impl Repository {
 
         if let Some(api_versions) = fetched {
             if !api_versions.is_empty() {
+                Self::save_versions_to_conf(kind, &api_versions);
+                let cache = VERSIONS_CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
                 if let Ok(mut guard) = cache.lock() {
                     guard.insert(kind, (Instant::now(), api_versions.clone()));
                 }
-                return api_versions;
+                return Ok(api_versions);
             }
         }
 
-        Self::load_versions_from_conf(kind)
+        Err("No se pudieron obtener nuevas versiones desde la API. Se mantiene la lista local.".to_string())
+    }
+
+    fn save_versions_to_conf(kind: ComponentKind, versions: &BTreeMap<String, String>) {
+        let conf_path = config().wamp_root.join("etc").join(kind.conf_file_name());
+        if let Some(parent) = conf_path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let mut out = String::new();
+        for (name, url) in versions {
+            out.push_str(&format!("{} = {}\n", name, url));
+        }
+        if let Err(e) = fs::write(&conf_path, out) {
+            logger().log(&format!("Error guardando {}: {}", kind.conf_file_name(), e), "Repo");
+        }
     }
 
     fn load_versions_from_conf(kind: ComponentKind) -> BTreeMap<String, String> {

@@ -8,10 +8,12 @@ Todos los cambios relevantes de PiruWamp (Rust Edition) se documentan en este ar
 
 - Migracion completa de la interfaz grafica de `eframe` / `egui` a **Win32 nativo (`windows-rs` / `windows` 0.62)** con estilos de Windows 11 (Common Controls v6, `PerMonitorV2` DPI awareness, esquinas redondeadas DWM y tipografia `Segoe UI` / `Consolas`).
 - Actualizacion del sistema de bandeja del sistema (`TrayIconManager`) para despertar al bucle de mensajes Win32 directamente mediante `PostMessageW` (`WM_TRAY_WAKE`).
-- Configuracion de [build.rs](build.rs) y [app.manifest](app.manifest) para usar `asInvoker` en compilaciones `debug` (evitando `os error 740` en `cargo run`) y `requireAdministrator` en `release`.
+- Configuracion de [build.rs](build.rs) y [app.manifest](app.manifest) para ejecutar PiruWamp siempre como usuario normal (`asInvoker`), sin auto-elevacion al iniciar; solo se solicita UAC bajo demanda (`--sync-hosts`) cuando es necesario modificar `drivers/etc/hosts`.
 
 ### Agregado
 
+- Gestor de versiones con carga instantanea desde archivos locales (`.conf`) y actualizacion en linea en segundo plano unicamente al pulsar **Actualizar lista** (guardando los resultados en `etc/*.conf`).
+- Mejora visual y de UX en la interfaz: tarjeta de **Proyectos** en 2 filas equilibradas, indicador visual de pestaña activa, ventana principal y dialogos centrados, doble clic rapido en Extensiones/Versiones y acceso directo al selector de editor en **Ubicaciones**.
 - Ventana de configuracion por proyecto (**Configurar**) para cambiar la subcarpeta `DocumentRoot` (ej. `public` para Laravel, `web` o raiz) con reinicio automatico de Apache.
 - Creacion automatica de la base de datos en MariaDB con el mismo nombre al crear un proyecto (`MariaDBService::create_database`).
 - Instalacion automatica y manual del tema **Pirulug** (`pirulug/pma-pirulug-theme`) para **phpMyAdmin** (`$cfg['ThemeDefault'] = 'pirulug'`).
