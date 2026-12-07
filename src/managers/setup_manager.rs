@@ -118,6 +118,7 @@ impl SetupManager {
             ComponentKind::Php => config().set_php_version(ver),
             ComponentKind::MariaDb => config().set_mariadb_version(ver),
             ComponentKind::PhpMyAdmin => config().set_phpmyadmin_version(ver),
+            ComponentKind::Mailpit => config().set_mailpit_version(ver),
         }
     }
 

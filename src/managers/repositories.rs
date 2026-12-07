@@ -19,6 +19,7 @@ pub enum ComponentKind {
     Php,
     MariaDb,
     PhpMyAdmin,
+    Mailpit,
 }
 
 impl ComponentKind {
@@ -28,6 +29,7 @@ impl ComponentKind {
             ComponentKind::Php => "php.conf",
             ComponentKind::MariaDb => "mariadb.conf",
             ComponentKind::PhpMyAdmin => "phpmyadmin.conf",
+            ComponentKind::Mailpit => "mailpit.conf",
         }
     }
 
@@ -37,6 +39,7 @@ impl ComponentKind {
             ComponentKind::Php => config().bin_php_path(),
             ComponentKind::MariaDb => config().bin_mariadb_path(),
             ComponentKind::PhpMyAdmin => config().bin_phpmyadmin_path(),
+            ComponentKind::Mailpit => config().bin_mailpit_path(),
         }
     }
 
@@ -49,6 +52,7 @@ impl ComponentKind {
             ComponentKind::Php => dir.join("php.exe").exists(),
             ComponentKind::MariaDb => dir.join("bin").join("mysqld.exe").exists(),
             ComponentKind::PhpMyAdmin => dir.join("index.php").exists(),
+            ComponentKind::Mailpit => dir.join("mailpit.exe").exists(),
         }
     }
 }
@@ -83,6 +87,7 @@ impl Repository {
             ComponentKind::Apache => Self::fetch_apache_versions_from_api(),
             ComponentKind::MariaDb => Self::fetch_mariadb_versions_from_api(),
             ComponentKind::PhpMyAdmin => Self::fetch_phpmyadmin_versions_from_api(),
+            ComponentKind::Mailpit => Self::fetch_mailpit_versions_from_api(),
         };
 
         if let Some(api_versions) = fetched {
@@ -427,6 +432,45 @@ impl Repository {
         versions
     }
 
+    fn fetch_mailpit_versions_from_api() -> Option<BTreeMap<String, String>> {
+        let json = Self::fetch_json("https://api.github.com/repos/axllent/mailpit/releases?per_page=10")?;
+        let versions = Self::parse_mailpit_releases_json(&json);
+        if !versions.is_empty() {
+            logger().log(
+                &format!("Versiones Mailpit obtenidas desde GitHub ({} disponibles)", versions.len()),
+                "Repo",
+            );
+            return Some(versions);
+        }
+        None
+    }
+
+    pub fn parse_mailpit_releases_json(json: &Value) -> BTreeMap<String, String> {
+        let mut versions = BTreeMap::new();
+        if let Some(arr) = json.as_array() {
+            for rel in arr {
+                let tag = match rel.get("tag_name").and_then(|v| v.as_str()) {
+                    Some(t) => t.trim(),
+                    None => continue,
+                };
+                if let Some(assets) = rel.get("assets").and_then(|v| v.as_array()) {
+                    for asset in assets {
+                        let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                        let url = asset
+                            .get("browser_download_url")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        if name.eq_ignore_ascii_case("mailpit-windows-amd64.zip") && !url.is_empty() {
+                            versions.insert(format!("mailpit-{}", tag), url.to_string());
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        versions
+    }
+
     pub fn get_installed_versions(kind: ComponentKind) -> Vec<String> {
         let mut installed = Vec::new();
         let bin = kind.bin_dir();
@@ -622,7 +666,7 @@ impl Repository {
                     }
                 }
             }
-            ComponentKind::Php => {}
+            ComponentKind::Php | ComponentKind::Mailpit => {}
         }
         extract_dir.to_path_buf()
     }
@@ -898,5 +942,25 @@ mod tests {
             Some("https://files.phpmyadmin.net/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.zip")
         );
         assert!(map.contains_key("phpMyAdmin-snapshot"));
+    }
+
+    #[test]
+    fn test_parse_mailpit_releases_json() {
+        let payload = json!([
+            {
+                "tag_name": "v1.34.1",
+                "assets": [
+                    {
+                        "name": "mailpit-windows-amd64.zip",
+                        "browser_download_url": "https://github.com/axllent/mailpit/releases/download/v1.34.1/mailpit-windows-amd64.zip"
+                    }
+                ]
+            }
+        ]);
+        let map = Repository::parse_mailpit_releases_json(&payload);
+        assert_eq!(
+            map.get("mailpit-v1.34.1").map(String::as_str),
+            Some("https://github.com/axllent/mailpit/releases/download/v1.34.1/mailpit-windows-amd64.zip")
+        );
     }
 }

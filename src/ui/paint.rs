@@ -199,7 +199,15 @@ impl PiruWampApp {
                     config().active_mariadb_version(),
                     426,
                 ),
-                ("phpMyAdmin".to_string(), config().active_phpmyadmin_version(), 450),
+                (
+                    format!(
+                        "Mailpit (:{}/{})",
+                        config().mailpit_smtp_port(),
+                        config().mailpit_ui_port()
+                    ),
+                    config().active_mailpit_version(),
+                    450,
+                ),
             ];
             for (svc, ver, y) in versions {
                 let _ = SelectObject(hdc, self.fonts.body.into());

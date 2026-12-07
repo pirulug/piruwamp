@@ -14,6 +14,7 @@ Todos los cambios relevantes de PiruWamp (Rust Edition) se documentan en este ar
 
 - Gestor de versiones con carga instantanea desde archivos locales (`.conf`) y actualizacion en linea en segundo plano unicamente al pulsar **Actualizar lista** (guardando los resultados en `etc/*.conf`).
 - Mejora visual y de UX en la interfaz: tarjeta de **Proyectos** en 2 filas equilibradas, indicador visual de pestaña activa, ventana principal y dialogos centrados, doble clic rapido en Extensiones/Versiones y acceso directo al selector de editor en **Ubicaciones**.
+- Integracion de **Mailpit** (`mailpit.exe`): servidor SMTP local (`127.0.0.1:1025`) y bandeja web (`http://127.0.0.1:8025`), gestor de versiones desde GitHub (`axllent/mailpit`) y configuracion automatica de `SMTP`, `smtp_port` y `sendmail_path` en `php.ini`.
 - Configuracion de puertos personalizada para **Apache** y **MariaDB** desde el menu **Sistema → Configurar Puertos**, con persistencia en `etc/config.conf` (`apache_port`, `mariadb_port`) y reinicio automatico de servicios.
 - Soporte de **HTTPS local (`https://*.test` y `https://localhost`)** mediante certificados SSL autofirmados con `openssl.exe` y `mod_ssl` en Apache.
 - Gestion avanzada por proyecto: botones para **Abrir Carpeta**, **Terminal (con PHP activo en PATH)**, **VS Code**, **Abrir HTTPS**, **Backup SQL**, **Restaurar SQL** (`mariadb-dump` / `mariadb`) y **Eliminar Proyecto** (con opcion de borrar la base de datos).

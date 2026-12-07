@@ -93,6 +93,26 @@ impl PHPManager {
             .replace_all(&content, "default_socket_timeout = 60")
             .to_string();
 
+        if let Some(mp_exe) = config().mailpit_exe() {
+            let smtp_port = config().mailpit_smtp_port();
+            let mp_unix = mp_exe.to_string_lossy().replace('\\', "/");
+            content = Regex::new(r"(?m)^;?\s*SMTP\s*=.*")
+                .unwrap()
+                .replace_all(&content, "SMTP = 127.0.0.1")
+                .to_string();
+            content = Regex::new(r"(?m)^;?\s*smtp_port\s*=.*")
+                .unwrap()
+                .replace_all(&content, format!("smtp_port = {}", smtp_port))
+                .to_string();
+            content = Regex::new(r"(?m)^;?\s*sendmail_path\s*=.*")
+                .unwrap()
+                .replace_all(
+                    &content,
+                    format!("sendmail_path = \"\\\"{}\\\" sendmail --smtp-addr 127.0.0.1:{}\"", mp_unix, smtp_port),
+                )
+                .to_string();
+        }
+
         content = Self::disable_opcache_in_ini(&content);
 
         let re_iconv = Regex::new(r"(?m)^;?\s*extension\s*=\s*iconv(\.dll)?\s*[\r\n]+").unwrap();

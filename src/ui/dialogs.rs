@@ -8,11 +8,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_SETCURSEL, CreateWindowExW,
     DestroyWindow, GetDlgItem, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HMENU,
-    IDC_ARROW, IsWindow, LBS_NOTIFY, LB_ADDSTRING, LB_RESETCONTENT, LoadCursorW, PostMessageW,
-    RegisterClassExW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, WNDCLASSEXW,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT, WS_BORDER, WS_CAPTION,
-    WS_CHILD, WS_EX_CLIENTEDGE, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
-    GWLP_USERDATA,
+    ICON_BIG, ICON_SMALL, IDC_ARROW, IsWindow, LBS_NOTIFY, LB_ADDSTRING, LB_RESETCONTENT,
+    LoadCursorW, PostMessageW, RegisterClassExW, SendMessageW, SetForegroundWindow,
+    SetWindowLongPtrW, WNDCLASSEXW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT, WM_SETICON,
+    WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
+    WS_VISIBLE, WS_VSCROLL, GWLP_USERDATA,
 };
 use windows::core::PCWSTR;
 
@@ -35,17 +35,36 @@ impl PiruWampApp {
         (220, 160)
     }
 
-    pub(super) unsafe fn register_sub_class(hinstance: HINSTANCE, cls: &[u16]) {
+    pub(super) unsafe fn register_sub_class(&self, hinstance: HINSTANCE, cls: &[u16]) {
         let wc = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(sub_wnd_proc),
             hInstance: hinstance,
+            hIcon: self.hicon_big,
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             hbrBackground: CreateSolidBrush(COLORREF(BG_COLOR)),
             lpszClassName: PCWSTR(cls.as_ptr()),
+            hIconSm: self.hicon_small,
             ..zeroed()
         };
         RegisterClassExW(&wc);
+    }
+
+    unsafe fn apply_sub_window_style(&self, hwnd: HWND) {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *const PiruWampApp as isize);
+        apply_win11_window_style(hwnd);
+        let _ = SendMessageW(
+            hwnd,
+            WM_SETICON,
+            Some(WPARAM(ICON_BIG as usize)),
+            Some(LPARAM(self.hicon_big.0 as isize)),
+        );
+        let _ = SendMessageW(
+            hwnd,
+            WM_SETICON,
+            Some(WPARAM(ICON_SMALL as usize)),
+            Some(LPARAM(self.hicon_small.0 as isize)),
+        );
     }
 
     pub(super) unsafe fn get_child_text(parent: HWND, id: i32) -> String {
@@ -71,7 +90,7 @@ impl PiruWampApp {
             }
             let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
             let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
+            self.register_sub_class(hinstance, &cls);
 
             let (px, py) = self.center_over_main(380, 210);
             let hwnd = CreateWindowExW(
@@ -89,8 +108,7 @@ impl PiruWampApp {
                 None,
             )
             .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
+            self.apply_sub_window_style(hwnd);
 
             let lbl_cls = to_wide("STATIC");
             let lines = [
@@ -150,7 +168,7 @@ impl PiruWampApp {
             }
             let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
             let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
+            self.register_sub_class(hinstance, &cls);
 
             let (px, py) = self.center_over_main(380, 200);
             let hwnd = CreateWindowExW(
@@ -168,8 +186,7 @@ impl PiruWampApp {
                 None,
             )
             .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
+            self.apply_sub_window_style(hwnd);
 
             let lbl_cls = to_wide("STATIC");
             let edit_cls = to_wide("EDIT");
@@ -309,7 +326,7 @@ impl PiruWampApp {
             }
             let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
             let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
+            self.register_sub_class(hinstance, &cls);
 
             let (px, py) = self.center_over_main(360, 170);
             let title = to_wide("Crear Proyecto");
@@ -328,8 +345,7 @@ impl PiruWampApp {
                 None,
             )
             .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
+            self.apply_sub_window_style(hwnd);
 
             let lbl_cls = to_wide("STATIC");
             let lbl_txt = to_wide("Nombre del proyecto (ej. miweb):");
@@ -417,7 +433,7 @@ impl PiruWampApp {
             }
             let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
             let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
+            self.register_sub_class(hinstance, &cls);
 
             let (px, py) = self.center_over_main(472, 360);
             let title = to_wide(&format!("Configurar Proyecto: {}", project_name));
@@ -436,8 +452,7 @@ impl PiruWampApp {
                 None,
             )
             .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
+            self.apply_sub_window_style(hwnd);
 
             let lbl_cls = to_wide("STATIC");
             let lbl_txt = to_wide("Subcarpeta DocumentRoot (ej. public para Laravel, vacio = raiz):");
@@ -636,7 +651,7 @@ impl PiruWampApp {
             }
             let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
             let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
+            self.register_sub_class(hinstance, &cls);
 
             let (px, py) = self.center_over_main(420, 420);
             let hwnd = CreateWindowExW(
@@ -654,8 +669,7 @@ impl PiruWampApp {
                 None,
             )
             .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
+            self.apply_sub_window_style(hwnd);
 
             let edit_cls = to_wide("EDIT");
             let edit = CreateWindowExW(
@@ -765,7 +779,7 @@ impl PiruWampApp {
             }
             let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
             let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
+            self.register_sub_class(hinstance, &cls);
 
             let (px, py) = self.center_over_main(660, 460);
             let hwnd = CreateWindowExW(
@@ -783,8 +797,7 @@ impl PiruWampApp {
                 None,
             )
             .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
+            self.apply_sub_window_style(hwnd);
 
             let btn_cls = to_wide("BUTTON");
             let filters = [
@@ -921,6 +934,7 @@ impl PiruWampApp {
             ComponentKind::Php => "Gestor de Versiones de PHP",
             ComponentKind::MariaDb => "Gestor de Versiones de MariaDB",
             ComponentKind::PhpMyAdmin => "Gestor de Versiones de phpMyAdmin",
+            ComponentKind::Mailpit => "Gestor de Versiones de Mailpit",
         };
         unsafe {
             if let Some(h) = self.hwnd_repo {
@@ -930,7 +944,7 @@ impl PiruWampApp {
             }
             let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
             let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
+            self.register_sub_class(hinstance, &cls);
 
             let height = if kind == ComponentKind::Php { 440 } else { 350 };
             let (px, py) = self.center_over_main(520, height);
@@ -949,8 +963,7 @@ impl PiruWampApp {
                 None,
             )
             .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
+            self.apply_sub_window_style(hwnd);
 
             let btn_cls = to_wide("BUTTON");
             let b_ref = CreateWindowExW(
@@ -1157,6 +1170,7 @@ impl PiruWampApp {
             ComponentKind::Php => config().active_php_version(),
             ComponentKind::MariaDb => config().active_mariadb_version(),
             ComponentKind::PhpMyAdmin => config().active_phpmyadmin_version(),
+            ComponentKind::Mailpit => config().active_mailpit_version(),
         };
 
         self.repo_items.clear();
@@ -1187,7 +1201,7 @@ impl PiruWampApp {
         unsafe {
             let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
             let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
+            self.register_sub_class(hinstance, &cls);
 
             let height = 140 + (self.setup_options.len() as i32 * 36);
             let (px, py) = self.center_over_main(460, height);
@@ -1206,8 +1220,7 @@ impl PiruWampApp {
                 None,
             )
             .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
+            self.apply_sub_window_style(hwnd);
 
             let lbl_cls = to_wide("STATIC");
             let combo_cls = to_wide("COMBOBOX");

@@ -219,6 +219,12 @@ impl Config {
         p
     }
 
+    pub fn bin_mailpit_path(&self) -> PathBuf {
+        let p = self.wamp_root.join("bin").join("mailpit");
+        let _ = fs::create_dir_all(&p);
+        p
+    }
+
     pub fn active_apache_version(&self) -> Option<String> {
         self.get_value("apache_version")
     }
@@ -465,6 +471,51 @@ impl Config {
         if port > 0 {
             self.set_value("mariadb_port", &port.to_string());
         }
+    }
+
+    pub fn active_mailpit_version(&self) -> Option<String> {
+        self.get_value("mailpit_version")
+    }
+
+    pub fn set_mailpit_version(&self, version: &str) {
+        self.set_value("mailpit_version", version);
+    }
+
+    pub fn mailpit_path(&self) -> Option<PathBuf> {
+        let bin = self.bin_mailpit_path();
+        if let Some(ver) = self.active_mailpit_version() {
+            let p = bin.join(&ver);
+            if p.join("mailpit.exe").exists() {
+                return Some(p);
+            }
+        }
+        if let Ok(entries) = fs::read_dir(&bin) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() && p.join("mailpit.exe").exists() {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn mailpit_exe(&self) -> Option<PathBuf> {
+        self.mailpit_path().map(|p| p.join("mailpit.exe"))
+    }
+
+    pub fn mailpit_smtp_port(&self) -> u16 {
+        self.get_value("mailpit_smtp_port")
+            .and_then(|v| v.trim().parse::<u16>().ok())
+            .filter(|&p| p > 0)
+            .unwrap_or(1025)
+    }
+
+    pub fn mailpit_ui_port(&self) -> u16 {
+        self.get_value("mailpit_ui_port")
+            .and_then(|v| v.trim().parse::<u16>().ok())
+            .filter(|&p| p > 0)
+            .unwrap_or(8025)
     }
 }
 

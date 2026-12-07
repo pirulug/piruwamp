@@ -24,15 +24,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CB_RESETCONTENT, CB_SETCURSEL, CheckMenuItem, CreateMenu, CreatePopupMenu, CreateWindowExW,
     DefWindowProcW, DeleteMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetDlgItem,
     GetMenuItemCount, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowTextLengthW,
-    HICON, HMENU, IDC_ARROW, IDI_APPLICATION, IDYES, IMAGE_ICON, IsIconic, LB_GETCURSEL,
-    LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadCursorW, LoadIconW, LoadImageW, MB_ICONINFORMATION,
-    MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO, MF_BYPOSITION, MF_CHECKED, MF_POPUP,
-    MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MessageBoxW, PostMessageW, PostQuitMessage,
-    RegisterClassExW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_RESTORE, SW_SHOW, SendMessageW,
-    SetForegroundWindow, SetMenu, SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
-    TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_DESTROY, WM_PAINT, WM_SETFONT, WM_TIMER, WNDCLASSEXW, WS_CAPTION,
-    WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    HICON, HMENU, ICON_BIG, ICON_SMALL, IDC_ARROW, IDI_APPLICATION, IDYES, IMAGE_ICON, IsIconic,
+    LB_GETCURSEL, LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadCursorW, LoadIconW, LoadImageW,
+    MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO, MF_BYPOSITION,
+    MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MessageBoxW, PostMessageW,
+    PostQuitMessage, RegisterClassExW, SM_CXICON, SM_CXSCREEN, SM_CXSMICON, SM_CYICON,
+    SM_CYSCREEN, SM_CYSMICON, SW_HIDE, SW_RESTORE, SW_SHOW, SendMessageW, SetForegroundWindow,
+    SetMenu, SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC,
+    WM_DESTROY, WM_PAINT, WM_SETFONT, WM_SETICON, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
     WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::PCWSTR;
@@ -48,6 +48,7 @@ use crate::managers::repositories::{ComponentKind, Repository};
 use crate::managers::setup_manager::{ServiceOption, SetupManager};
 use crate::managers::vhost::VHostManager;
 use crate::services::apache::ApacheService;
+use crate::services::mailpit::MailpitService;
 use crate::services::mariadb::MariaDBService;
 use crate::ui::ids::*;
 use crate::ui::theme::{
@@ -58,10 +59,13 @@ use crate::ui::tray_icon::{TrayCommand, TrayIconManager, WM_TRAY_WAKE};
 pub struct PiruWampApp {
     pub(super) hwnd: HWND,
     pub(super) fonts: UiFonts,
+    pub(super) hicon_big: HICON,
+    pub(super) hicon_small: HICON,
     pub(super) in_modal: bool,
 
     pub(super) apache: Arc<ApacheService>,
     pub(super) mariadb: Arc<MariaDBService>,
+    pub(super) mailpit: Arc<MailpitService>,
     pub(super) apache_running: Arc<AtomicBool>,
     pub(super) mariadb_running: Arc<AtomicBool>,
     pub(super) service_busy: Arc<AtomicBool>,
@@ -83,6 +87,7 @@ pub struct PiruWampApp {
     pub(super) menu_bar: HMENU,
     pub(super) sys_menu: HMENU,
     pub(super) proj_menu: HMENU,
+    pub(super) mailpit_menu: HMENU,
     pub(super) btn_tab_control: HWND,
     pub(super) btn_tab_locations: HWND,
     pub(super) btn_apache_toggle: HWND,
@@ -155,16 +160,16 @@ impl PiruWampApp {
             let class_name = to_wide("PiruWampWin32MainClass");
             let window_title = to_wide("PiruWamp");
 
-            let hicon = Self::load_window_icon(icon_path.as_ref());
+            let (hicon_big, hicon_small) = Self::load_window_icons(hinstance, icon_path.as_ref());
             let wc = WNDCLASSEXW {
                 cbSize: size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(main_wnd_proc),
                 hInstance: hinstance,
-                hIcon: hicon,
+                hIcon: hicon_big,
                 hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
                 hbrBackground: windows::Win32::Graphics::Gdi::HBRUSH(0 as _),
                 lpszClassName: PCWSTR(class_name.as_ptr()),
-                hIconSm: hicon,
+                hIconSm: hicon_small,
                 ..zeroed()
             };
             RegisterClassExW(&wc);
@@ -194,8 +199,10 @@ impl PiruWampApp {
             .expect("No se pudo crear ventana principal Win32");
 
             apply_win11_window_style(hwnd);
+            let _ = SendMessageW(hwnd, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(hicon_big.0 as isize)));
+            let _ = SendMessageW(hwnd, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(hicon_small.0 as isize)));
 
-            let mut app = Box::new(Self::new(hwnd, icon_path, start_minimized));
+            let mut app = Box::new(Self::new(hwnd, icon_path, hicon_big, hicon_small, start_minimized));
             app.build_menu_bar();
             app.build_controls(hinstance);
             app.sync_tab_visibility();
@@ -224,30 +231,64 @@ impl PiruWampApp {
         }
     }
 
-    fn load_window_icon(icon_path: Option<&PathBuf>) -> HICON {
+    fn load_window_icons(hinstance: HINSTANCE, icon_path: Option<&PathBuf>) -> (HICON, HICON) {
         unsafe {
+            let big_w = GetSystemMetrics(SM_CXICON);
+            let big_h = GetSystemMetrics(SM_CYICON);
+            let sm_w = GetSystemMetrics(SM_CXSMICON);
+            let sm_h = GetSystemMetrics(SM_CYSMICON);
+
             if let Some(p) = icon_path {
                 if p.exists() {
                     let w = to_wide(&p.to_string_lossy());
-                    if let Ok(h) = LoadImageW(
+                    let big = LoadImageW(
                         None,
                         PCWSTR(w.as_ptr()),
                         IMAGE_ICON,
-                        0,
-                        0,
-                        LR_LOADFROMFILE | LR_DEFAULTSIZE,
-                    ) {
-                        return HICON(h.0);
+                        big_w,
+                        big_h,
+                        LR_LOADFROMFILE,
+                    )
+                    .map(|h| HICON(h.0))
+                    .ok();
+                    let sm = LoadImageW(
+                        None,
+                        PCWSTR(w.as_ptr()),
+                        IMAGE_ICON,
+                        sm_w,
+                        sm_h,
+                        LR_LOADFROMFILE,
+                    )
+                    .map(|h| HICON(h.0))
+                    .ok();
+                    if let (Some(b), Some(s)) = (big, sm) {
+                        return (b, s);
                     }
                 }
             }
-            LoadIconW(None, IDI_APPLICATION).unwrap_or_default()
+
+            // Fallback to embedded resource icon (ID 1 from winresource)
+            let res_id = PCWSTR(1usize as *const u16);
+            let big = LoadImageW(Some(hinstance), res_id, IMAGE_ICON, big_w, big_h, LR_DEFAULTSIZE)
+                .map(|h| HICON(h.0))
+                .unwrap_or_else(|_| LoadIconW(None, IDI_APPLICATION).unwrap_or_default());
+            let sm = LoadImageW(Some(hinstance), res_id, IMAGE_ICON, sm_w, sm_h, LR_DEFAULTSIZE)
+                .map(|h| HICON(h.0))
+                .unwrap_or(big);
+            (big, sm)
         }
     }
 
-    fn new(hwnd: HWND, icon_path: Option<PathBuf>, _start_minimized: bool) -> Self {
+    fn new(
+        hwnd: HWND,
+        icon_path: Option<PathBuf>,
+        hicon_big: HICON,
+        hicon_small: HICON,
+        _start_minimized: bool,
+    ) -> Self {
         let apache = Arc::new(ApacheService::new());
         let mariadb = Arc::new(MariaDBService::new());
+        let mailpit = Arc::new(MailpitService::new());
 
         if apache.is_running() {
             logger().log(
@@ -262,6 +303,13 @@ impl PiruWampApp {
                 "MariaDB",
             );
             mariadb.stop();
+        }
+        if mailpit.is_running() {
+            logger().log(
+                "Detectado proceso huerfano mailpit.exe al iniciar. Deteniendo...",
+                "Mailpit",
+            );
+            mailpit.stop();
         }
 
         let apache_running = Arc::new(AtomicBool::new(apache.is_running()));
@@ -323,9 +371,12 @@ impl PiruWampApp {
         let mut app = Self {
             hwnd,
             fonts: UiFonts::new(),
+            hicon_big,
+            hicon_small,
             in_modal: false,
             apache,
             mariadb,
+            mailpit,
             apache_running,
             mariadb_running,
             service_busy: Arc::new(AtomicBool::new(false)),
@@ -344,6 +395,7 @@ impl PiruWampApp {
             menu_bar: HMENU::default(),
             sys_menu: HMENU::default(),
             proj_menu: HMENU::default(),
+            mailpit_menu: HMENU::default(),
             btn_tab_control: HWND::default(),
             btn_tab_locations: HWND::default(),
             btn_apache_toggle: HWND::default(),
@@ -607,6 +659,33 @@ impl PiruWampApp {
             PCWSTR(to_wide("Ubicaciones").as_ptr()),
         );
 
+        let mailpit_menu = CreatePopupMenu().unwrap_or_default();
+        let _ = AppendMenuW(
+            mailpit_menu,
+            MF_STRING,
+            IDM_MAILPIT_TOGGLE,
+            PCWSTR(to_wide("Iniciar / Detener Mailpit").as_ptr()),
+        );
+        let _ = AppendMenuW(
+            mailpit_menu,
+            MF_STRING,
+            IDM_MAILPIT_WEB,
+            PCWSTR(to_wide("Abrir Bandeja Web (127.0.0.1:8025)").as_ptr()),
+        );
+        let _ = AppendMenuW(mailpit_menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(
+            mailpit_menu,
+            MF_STRING,
+            IDM_MAILPIT_VERSIONS,
+            PCWSTR(to_wide("Administrar Versiones de Mailpit").as_ptr()),
+        );
+        let _ = AppendMenuW(
+            menu_bar,
+            MF_POPUP,
+            mailpit_menu.0 as usize,
+            PCWSTR(to_wide("Mailpit").as_ptr()),
+        );
+
         let _ = AppendMenuW(
             menu_bar,
             MF_STRING,
@@ -624,6 +703,7 @@ impl PiruWampApp {
         self.menu_bar = menu_bar;
         self.sys_menu = sys_menu;
         self.proj_menu = proj_menu;
+        self.mailpit_menu = mailpit_menu;
     }
 
     unsafe fn create_btn(
@@ -1181,6 +1261,7 @@ impl PiruWampApp {
         live_monitor().stop();
         self.apache.stop();
         self.mariadb.stop();
+        self.mailpit.stop();
     }
 
     fn quit_app(&mut self) {
@@ -1335,6 +1416,9 @@ impl PiruWampApp {
                             self.restart_apache_if_running();
                         } else if kind == ComponentKind::MariaDb {
                             self.mariadb.update_config();
+                        } else if kind == ComponentKind::Mailpit {
+                            PHPManager::update_php_ini();
+                            self.restart_apache_if_running();
                         }
                         self.refresh_repo_list();
                     } else if !self.repo_dl.lock().unwrap().active {
@@ -1650,6 +1734,48 @@ impl PiruWampApp {
                 }
             }
             IDM_INSIGHTS => self.open_insights_window(),
+            IDM_MAILPIT_TOGGLE => {
+                if self.mailpit.is_running() {
+                    self.mailpit.stop();
+                    unsafe {
+                        CheckMenuItem(self.mailpit_menu, IDM_MAILPIT_TOGGLE as u32, MF_UNCHECKED.0);
+                    }
+                } else if self.mailpit.start() {
+                    PHPManager::update_php_ini();
+                    self.restart_apache_if_running();
+                    unsafe {
+                        CheckMenuItem(self.mailpit_menu, IDM_MAILPIT_TOGGLE as u32, MF_CHECKED.0);
+                    }
+                } else {
+                    self.show_alert(
+                        "Mailpit",
+                        "No se pudo iniciar Mailpit. Instala una version desde Mailpit → Administrar Versiones de Mailpit.",
+                    );
+                }
+            }
+            IDM_MAILPIT_WEB => {
+                let ui_port = config().mailpit_ui_port();
+                if !self.mailpit.is_running() {
+                    if !self.mailpit.start() {
+                        self.show_alert(
+                            "Mailpit",
+                            "No se pudo iniciar Mailpit. Instala una version desde Mailpit → Administrar Versiones de Mailpit.",
+                        );
+                        return;
+                    }
+                    for _ in 0..16 {
+                        if std::net::TcpStream::connect(("127.0.0.1", ui_port)).is_ok() {
+                            break;
+                        }
+                        thread::sleep(Duration::from_millis(150));
+                    }
+                }
+                unsafe {
+                    CheckMenuItem(self.mailpit_menu, IDM_MAILPIT_TOGGLE as u32, MF_CHECKED.0);
+                }
+                open_path_in_shell(&format!("http://127.0.0.1:{}", ui_port));
+            }
+            IDM_MAILPIT_VERSIONS => self.open_repo_window(ComponentKind::Mailpit),
             IDM_ABOUT => self.open_about_window(),
             ID_ABOUT_CLOSE => unsafe {
                 if let Some(h) = self.hwnd_about.take() {
