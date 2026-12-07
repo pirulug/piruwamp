@@ -13,6 +13,20 @@ impl VHostManager {
         dir
     }
 
+    pub fn ssl_certs() -> Option<(String, String)> {
+        let ssl_dir = config().wamp_root.join("etc").join("ssl");
+        let crt = ssl_dir.join("piruwamp.crt");
+        let key = ssl_dir.join("piruwamp.key");
+        if crt.exists() && key.exists() {
+            Some((
+                crt.to_string_lossy().replace('\\', "/"),
+                key.to_string_lossy().replace('\\', "/"),
+            ))
+        } else {
+            None
+        }
+    }
+
     pub fn generate_vhost_config(project_name: &str) -> String {
         let mut path = config().www_path().join(project_name);
         let sub = config().get_project_docroot(project_name);
@@ -23,8 +37,9 @@ impl VHostManager {
         }
         let project_dir = path.to_string_lossy().replace('\\', "/");
 
-        format!(
-            "<VirtualHost *:80>\n    \
+        let port = config().apache_port();
+        let mut vhost = format!(
+            "<VirtualHost *:{}>\n    \
              DocumentRoot \"{}\"\n    \
              ServerName {}.test\n    \
              ServerAlias *.{}.test\n    \
@@ -33,8 +48,28 @@ impl VHostManager {
                  Require all granted\n    \
              </Directory>\n\
              </VirtualHost>\n",
-            project_dir, project_name, project_name, project_dir
-        )
+            port, project_dir, project_name, project_name, project_dir
+        );
+
+        if let Some((crt, key)) = Self::ssl_certs() {
+            vhost.push_str(&format!(
+                "\n<VirtualHost *:443>\n    \
+                 DocumentRoot \"{}\"\n    \
+                 ServerName {}.test\n    \
+                 ServerAlias *.{}.test\n    \
+                 SSLEngine on\n    \
+                 SSLCertificateFile \"{}\"\n    \
+                 SSLCertificateKeyFile \"{}\"\n    \
+                 <Directory \"{}\">\n        \
+                     AllowOverride All\n        \
+                     Require all granted\n    \
+                 </Directory>\n\
+                 </VirtualHost>\n",
+                project_dir, project_name, project_name, crt, key, project_dir
+            ));
+        }
+
+        vhost
     }
 
     pub fn sync_sites() {
@@ -51,8 +86,9 @@ impl VHostManager {
         let formatted_www = www_path.to_string_lossy().replace('\\', "/");
 
         let default_conf = sites_dir.join("00-default.conf");
-        let default_vhost = format!(
-            "<VirtualHost *:80>\n    \
+        let port = config().apache_port();
+        let mut default_vhost = format!(
+            "<VirtualHost *:{}>\n    \
              ServerName localhost\n    \
              ServerAlias 127.0.0.1\n    \
              DocumentRoot \"{}\"\n    \
@@ -62,8 +98,26 @@ impl VHostManager {
                  Require all granted\n    \
              </Directory>\n\
              </VirtualHost>\n",
-            formatted_www, formatted_www
+            port, formatted_www, formatted_www
         );
+        if let Some((crt, key)) = Self::ssl_certs() {
+            default_vhost.push_str(&format!(
+                "\n<VirtualHost *:443>\n    \
+                 ServerName localhost\n    \
+                 ServerAlias 127.0.0.1\n    \
+                 DocumentRoot \"{}\"\n    \
+                 SSLEngine on\n    \
+                 SSLCertificateFile \"{}\"\n    \
+                 SSLCertificateKeyFile \"{}\"\n    \
+                 <Directory \"{}/\">\n        \
+                     Options Indexes FollowSymLinks MultiViews\n        \
+                     AllowOverride All\n        \
+                     Require all granted\n    \
+                 </Directory>\n\
+                 </VirtualHost>\n",
+                formatted_www, crt, key, formatted_www
+            ));
+        }
 
         if let Err(e) = fs::write(&default_conf, default_vhost) {
             logger().log(&format!("Error actualizando 00-default.conf: {}", e), "Sites");
@@ -145,6 +199,19 @@ impl VHostManager {
 
         Self::sync_sites();
         logger().log(&format!("Proyecto '{}' creado correctamente", clean), "Projects");
+        Ok(())
+    }
+
+    pub fn delete_project(project_name: &str) -> Result<(), String> {
+        let clean = Self::validate_project_name(project_name)?;
+        let proj_dir = config().www_path().join(&clean);
+        if !proj_dir.exists() {
+            return Err(format!("El proyecto '{}' no existe", clean));
+        }
+        fs::remove_dir_all(&proj_dir).map_err(|e| format!("Error eliminando carpeta: {}", e))?;
+        config().set_project_docroot(&clean, "");
+        Self::sync_sites();
+        logger().log(&format!("Proyecto '{}' eliminado", clean), "Projects");
         Ok(())
     }
 

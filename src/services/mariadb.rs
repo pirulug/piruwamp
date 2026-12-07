@@ -59,9 +59,13 @@ impl MariaDBService {
             return true;
         }
 
-        if is_port_in_use(3306) {
+        let db_port = config().mariadb_port();
+        if is_port_in_use(db_port) {
             logger().log(
-                "Error: El puerto 3306 ya esta en uso por otro programa. Deten ese servicio antes de iniciar MariaDB.",
+                &format!(
+                    "Error: El puerto {} ya esta en uso por otro programa. Deten ese servicio antes de iniciar MariaDB.",
+                    db_port
+                ),
                 self.name,
             );
             return false;
@@ -187,10 +191,11 @@ impl MariaDBService {
         let formatted_data = datadir.to_string_lossy().replace('\\', "/");
         let formatted_tmp = tmpdir.to_string_lossy().replace('\\', "/");
 
+        let db_port = config().mariadb_port();
         let my_ini_content = format!(
             "[mysqld]\n\
              # Puerto\n\
-             port=3306\n\n\
+             port={}\n\n\
              # Carpeta base y de datos dinamicas\n\
              basedir={}\n\
              datadir={}\n\
@@ -213,8 +218,8 @@ impl MariaDBService {
              slow_query_log_file={}/mariadb_slow.log\n\
              long_query_time=0.05\n\n\
              [client]\n\
-             port=3306\n",
-            formatted_base, formatted_data, formatted_tmp, formatted_tmp
+             port={}\n",
+            db_port, formatted_base, formatted_data, formatted_tmp, formatted_tmp, db_port
         );
 
         match fs::write(&my_ini_path, my_ini_content) {
@@ -243,26 +248,31 @@ impl MariaDBService {
             .find(|p| p.exists())
             .ok_or_else(|| "No se encontro mariadb.exe ni mysql.exe en bin/".to_string())?;
 
+        let db_port = config().mariadb_port();
+        let port_str = db_port.to_string();
         if !self.is_running() {
-            if is_port_in_use(3306) {
-                return Err(
-                    "El puerto 3306 ya esta en uso por otro programa. No se pudo iniciar MariaDB."
-                        .to_string(),
-                );
+            if is_port_in_use(db_port) {
+                return Err(format!(
+                    "El puerto {} ya esta en uso por otro programa. No se pudo iniciar MariaDB.",
+                    db_port
+                ));
             }
             if !self.start() {
                 return Err("No se pudo iniciar MariaDB para crear la base de datos.".to_string());
             }
             let mut ready = false;
             for _ in 0..20 {
-                if std::net::TcpStream::connect(("127.0.0.1", 3306)).is_ok() {
+                if std::net::TcpStream::connect(("127.0.0.1", db_port)).is_ok() {
                     ready = true;
                     break;
                 }
                 thread::sleep(Duration::from_millis(250));
             }
             if !ready {
-                return Err("MariaDB tardo demasiado en aceptar conexiones en el puerto 3306.".to_string());
+                return Err(format!(
+                    "MariaDB tardo demasiado en aceptar conexiones en el puerto {}.",
+                    db_port
+                ));
             }
         }
 
@@ -272,7 +282,7 @@ impl MariaDBService {
         );
 
         let output = silent_command(&client_exe)
-            .args(["-h", "127.0.0.1", "-P", "3306", "-u", "root", "-e", &sql])
+            .args(["-h", "127.0.0.1", "-P", &port_str, "-u", "root", "-e", &sql])
             .output()
             .map_err(|e| format!("Error ejecutando cliente MariaDB: {}", e))?;
 
@@ -292,5 +302,172 @@ impl MariaDBService {
             logger().log(&msg, self.name);
             Err(msg)
         }
+    }
+
+    pub fn drop_database(&self, db_name: &str) -> Result<(), String> {
+        let clean = db_name.trim();
+        if clean.is_empty()
+            || matches!(
+                clean.to_lowercase().as_str(),
+                "mysql" | "sys" | "information_schema" | "performance_schema"
+            )
+            || !clean
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err("Nombre de base de datos no permitido".to_string());
+        }
+
+        let client_exe = self.find_client_exe()?;
+        self.ensure_running_for_client()?;
+
+        let port_str = config().mariadb_port().to_string();
+        let sql = format!("DROP DATABASE IF EXISTS `{}`;", clean);
+        let output = silent_command(&client_exe)
+            .args(["-h", "127.0.0.1", "-P", &port_str, "-u", "root", "-e", &sql])
+            .output()
+            .map_err(|e| format!("Error ejecutando cliente MariaDB: {}", e))?;
+
+        if output.status.success() {
+            logger().log(&format!("Base de datos '{}' eliminada", clean), self.name);
+            Ok(())
+        } else {
+            let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            Err(if err.is_empty() {
+                format!("No se pudo eliminar la base de datos '{}'", clean)
+            } else {
+                err
+            })
+        }
+    }
+
+    pub fn export_database(&self, db_name: &str, dest_sql: &std::path::Path) -> Result<(), String> {
+        let clean = db_name.trim();
+        if clean.is_empty()
+            || !clean
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err("Nombre de base de datos invalido".to_string());
+        }
+
+        let mariadb_dir = config()
+            .mariadb_path()
+            .ok_or_else(|| "MariaDB no esta configurado".to_string())?;
+        let bin_dir = mariadb_dir.join("bin");
+        let dump_exe = ["mariadb-dump.exe", "mysqldump.exe"]
+            .into_iter()
+            .map(|name| bin_dir.join(name))
+            .find(|p| p.exists())
+            .ok_or_else(|| "No se encontro mariadb-dump.exe ni mysqldump.exe en bin/".to_string())?;
+
+        self.ensure_running_for_client()?;
+
+        if let Some(parent) = dest_sql.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+
+        let port_str = config().mariadb_port().to_string();
+        let output = silent_command(&dump_exe)
+            .args([
+                "-h",
+                "127.0.0.1",
+                "-P",
+                &port_str,
+                "-u",
+                "root",
+                "--routines",
+                "--triggers",
+                clean,
+            ])
+            .output()
+            .map_err(|e| format!("Error ejecutando dump: {}", e))?;
+
+        if output.status.success() {
+            fs::write(dest_sql, &output.stdout)
+                .map_err(|e| format!("Error guardando backup SQL: {}", e))?;
+            logger().log(
+                &format!("Backup de '{}' exportado en {}", clean, dest_sql.display()),
+                self.name,
+            );
+            Ok(())
+        } else {
+            let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            Err(if err.is_empty() {
+                format!("Error exportando la base de datos '{}'", clean)
+            } else {
+                err
+            })
+        }
+    }
+
+    pub fn import_database(&self, db_name: &str, src_sql: &std::path::Path) -> Result<(), String> {
+        if !src_sql.exists() {
+            return Err(format!("No existe el archivo SQL: {}", src_sql.display()));
+        }
+        self.create_database(db_name)?;
+        let client_exe = self.find_client_exe()?;
+        let file = fs::File::open(src_sql)
+            .map_err(|e| format!("No se pudo abrir {}: {}", src_sql.display(), e))?;
+
+        let port_str = config().mariadb_port().to_string();
+        let output = silent_command(&client_exe)
+            .args(["-h", "127.0.0.1", "-P", &port_str, "-u", "root", db_name.trim()])
+            .stdin(Stdio::from(file))
+            .output()
+            .map_err(|e| format!("Error importando SQL: {}", e))?;
+
+        if output.status.success() {
+            logger().log(
+                &format!("SQL importado en '{}' desde {}", db_name.trim(), src_sql.display()),
+                self.name,
+            );
+            Ok(())
+        } else {
+            let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            Err(if err.is_empty() {
+                "Error importando archivo SQL".to_string()
+            } else {
+                err
+            })
+        }
+    }
+
+    fn find_client_exe(&self) -> Result<std::path::PathBuf, String> {
+        let mariadb_dir = config()
+            .mariadb_path()
+            .ok_or_else(|| "MariaDB no esta configurado".to_string())?;
+        let bin_dir = mariadb_dir.join("bin");
+        ["mariadb.exe", "mysql.exe"]
+            .into_iter()
+            .map(|name| bin_dir.join(name))
+            .find(|p| p.exists())
+            .ok_or_else(|| "No se encontro mariadb.exe ni mysql.exe en bin/".to_string())
+    }
+
+    fn ensure_running_for_client(&self) -> Result<(), String> {
+        let db_port = config().mariadb_port();
+        if !self.is_running() {
+            if is_port_in_use(db_port) {
+                return Err(format!(
+                    "El puerto {} ya esta en uso por otro programa. No se pudo iniciar MariaDB.",
+                    db_port
+                ));
+            }
+            if !self.start() {
+                return Err("No se pudo iniciar MariaDB.".to_string());
+            }
+            for _ in 0..20 {
+                if std::net::TcpStream::connect(("127.0.0.1", db_port)).is_ok() {
+                    return Ok(());
+                }
+                thread::sleep(Duration::from_millis(250));
+            }
+            return Err(format!(
+                "MariaDB tardo demasiado en aceptar conexiones en el puerto {}.",
+                db_port
+            ));
+        }
+        Ok(())
     }
 }

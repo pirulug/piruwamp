@@ -112,3 +112,38 @@ pub fn open_file_in_editor(path: &str, editor: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+pub fn open_terminal_in_dir(dir: &std::path::Path, php_dir: Option<&std::path::Path>) {
+    let mut cmd = Command::new("cmd.exe");
+    if let Some(php) = php_dir {
+        let current_path = std::env::var("PATH").unwrap_or_default();
+        cmd.env("PATH", format!("{};{}", php.display(), current_path));
+    }
+    let _ = cmd.args(["/K", "cd", "/d", &dir.to_string_lossy()]).spawn();
+}
+
+pub fn open_in_vscode(dir: &std::path::Path) -> Result<(), String> {
+    let mut candidates = vec![
+        std::path::PathBuf::from(r"C:\Program Files\Microsoft VS Code\bin\code.cmd"),
+        std::path::PathBuf::from(r"C:\Program Files (x86)\Microsoft VS Code\bin\code.cmd"),
+    ];
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        candidates.push(
+            std::path::PathBuf::from(local_app)
+                .join("Programs")
+                .join("Microsoft VS Code")
+                .join("bin")
+                .join("code.cmd"),
+        );
+    }
+    if let Some(exe) = candidates.into_iter().find(|p| p.exists()) {
+        if silent_command(exe).arg(dir).spawn().is_ok() {
+            return Ok(());
+        }
+    } else if silent_command("code.cmd").arg(dir).spawn().is_ok()
+        || silent_command("code").arg(dir).spawn().is_ok()
+    {
+        return Ok(());
+    }
+    Err("No se encontro Visual Studio Code (code) instalado en el sistema.".to_string())
+}

@@ -7,40 +7,41 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, DT_END_ELLIPSIS, DT_LEFT,
-    DT_SINGLELINE, DT_VCENTER, Ellipse, EndPaint, FillRect, HBRUSH, InvalidateRect, PAINTSTRUCT,
-    PS_SOLID, RoundRect, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
-};
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::{InvalidateRect, SetTextColor};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::WaitForSingleObject;
+use windows::Win32::UI::Controls::Dialogs::{
+    GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+};
 use windows::Win32::UI::Controls::{
     EM_SETSEL, ICC_PROGRESS_CLASS, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
-    PBM_SETPOS, PBM_SETRANGE32, PROGRESS_CLASSW,
+    PBM_SETPOS,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL,
-    CB_SETCURSEL, CheckMenuItem, CreateMenu, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetMessageW, GetSystemMetrics,
-    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HICON, HMENU,
-    IDC_ARROW, IDI_APPLICATION, IMAGE_ICON, IsIconic, IsWindow, LBS_NOTIFY, LB_ADDSTRING,
-    LB_GETCURSEL, LB_RESETCONTENT, LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadCursorW, LoadIconW,
-    LoadImageW, MB_ICONINFORMATION, MB_OK, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING,
-    MF_UNCHECKED, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassExW, SM_CXSCREEN,
-    SM_CYSCREEN, SW_HIDE, SW_RESTORE, SW_SHOW, SetForegroundWindow, SetMenu, SetTimer,
-    SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_PAINT,
-    WM_SETFONT, WM_TIMER, WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
-    WS_EX_CLIENTEDGE, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-    WS_VSCROLL,
+    CB_RESETCONTENT, CB_SETCURSEL, CheckMenuItem, CreateMenu, CreatePopupMenu, CreateWindowExW,
+    DefWindowProcW, DeleteMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetDlgItem,
+    GetMenuItemCount, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowTextLengthW,
+    HICON, HMENU, IDC_ARROW, IDI_APPLICATION, IDYES, IMAGE_ICON, IsIconic, LB_GETCURSEL,
+    LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadCursorW, LoadIconW, LoadImageW, MB_ICONINFORMATION,
+    MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO, MF_BYPOSITION, MF_CHECKED, MF_POPUP,
+    MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MessageBoxW, PostMessageW, PostQuitMessage,
+    RegisterClassExW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_RESTORE, SW_SHOW, SendMessageW,
+    SetForegroundWindow, SetMenu, SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
+    TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_PAINT, WM_SETFONT, WM_TIMER, WNDCLASSEXW, WS_CAPTION,
+    WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::PCWSTR;
 
 use crate::core::config::config;
 use crate::core::logger::logger;
-use crate::core::utils::{is_port_in_use, open_file_in_editor, open_path_in_shell};
+use crate::core::utils::{
+    is_port_in_use, open_file_in_editor, open_in_vscode, open_path_in_shell, open_terminal_in_dir,
+};
 use crate::managers::live_monitor::{MonitorEvent, live_monitor};
 use crate::managers::php_manager::PHPManager;
 use crate::managers::repositories::{ComponentKind, Repository};
@@ -48,221 +49,95 @@ use crate::managers::setup_manager::{ServiceOption, SetupManager};
 use crate::managers::vhost::VHostManager;
 use crate::services::apache::ApacheService;
 use crate::services::mariadb::MariaDBService;
+use crate::ui::ids::*;
 use crate::ui::theme::{
-    ACCENT_COLOR, ACCENT_SOFT, BG_COLOR, BORDER_COLOR, MUTED_TEXT, PANEL_COLOR, SUCCESS_COLOR,
-    SUCCESS_SOFT, TEXT_COLOR, UiFonts, apply_win11_window_style, to_wide,
+    BG_COLOR, PANEL_COLOR, TEXT_COLOR, UiFonts, apply_win11_window_style, to_wide,
 };
 use crate::ui::tray_icon::{TrayCommand, TrayIconManager, WM_TRAY_WAKE};
 
-const TIMER_TICK_ID: usize = 1;
-
-// Control IDs - Main Window
-const ID_TAB_CONTROL: usize = 101;
-const ID_TAB_LOCATIONS: usize = 102;
-
-const ID_APACHE_TOGGLE: usize = 201;
-const ID_APACHE_RESTART: usize = 202;
-const ID_MARIADB_TOGGLE: usize = 203;
-
-const ID_QA_BOTH: usize = 210;
-const ID_QA_LOCALHOST: usize = 211;
-const ID_QA_PHPMYADMIN: usize = 212;
-const ID_QA_CREATE_PROJ: usize = 213;
-
-const ID_PROJ_REFRESH: usize = 220;
-const ID_PROJ_OPEN: usize = 221;
-const ID_PROJ_COMBO: usize = 222;
-const ID_PROJ_HOSTS: usize = 223;
-const ID_PROJ_CONFIG: usize = 224;
-const ID_PROJ_HOSTS_NPP: usize = 225;
-
-const ID_LOG_PHP: usize = 230;
-const ID_LOG_APACHE: usize = 231;
-const ID_LOG_CLEAR: usize = 232;
-const ID_LOG_CONSOLE: usize = 233;
-
-// Locations Tab IDs
-const ID_LOC_WWW_EDIT: usize = 301;
-const ID_LOC_WWW_APPLY: usize = 302;
-const ID_LOC_WWW_RESTORE: usize = 303;
-const ID_LOC_WWW_OPEN: usize = 304;
-const ID_LOC_OPEN_ROOT: usize = 305;
-const ID_LOC_OPEN_DATA: usize = 306;
-const ID_LOC_OPEN_TMP: usize = 307;
-const ID_LOC_EDITOR_NOTEPAD: usize = 308;
-const ID_LOC_EDITOR_NPP: usize = 309;
-const ID_LOC_OPEN_HOSTS: usize = 310;
-
-// Menu IDs
-const IDM_MINIMIZE_TRAY: usize = 1001;
-const IDM_START_MINIMIZED: usize = 1002;
-const IDM_HIDE_TRAY: usize = 1003;
-const IDM_EXIT: usize = 1004;
-const IDM_EDITOR_NOTEPAD: usize = 1005;
-const IDM_EDITOR_NPP: usize = 1006;
-const IDM_PROJ_REFRESH: usize = 1010;
-const IDM_PHP_INI: usize = 1020;
-const IDM_PHP_EXT: usize = 1021;
-const IDM_PHP_VERSIONS: usize = 1022;
-const IDM_APACHE_CONF: usize = 1030;
-const IDM_APACHE_REWRITE: usize = 1031;
-const IDM_APACHE_VERSIONS: usize = 1032;
-const IDM_MARIADB_INI: usize = 1040;
-const IDM_MARIADB_VERSIONS: usize = 1041;
-const IDM_PMA_VERSIONS: usize = 1042;
-const IDM_PMA_INSTALL_THEME: usize = 1043;
-const IDM_LOC_TAB: usize = 1050;
-const IDM_LOC_WWW: usize = 1051;
-const IDM_LOC_ROOT: usize = 1052;
-const IDM_LOC_HOSTS: usize = 1053;
-const IDM_LOC_HOSTS_NPP: usize = 1054;
-const IDM_INSIGHTS: usize = 1060;
-const IDM_ABOUT: usize = 1070;
-const IDM_PROJ_BASE: usize = 2000;
-
-// Secondary Windows IDs
-const ID_CREATE_PROJ_EDIT: usize = 3001;
-const ID_CREATE_PROJ_OK: usize = 3002;
-const ID_CREATE_PROJ_CANCEL: usize = 3003;
-
-const ID_EXT_FILTER: usize = 3101;
-const ID_EXT_RELOAD: usize = 3102;
-const ID_EXT_LIST: usize = 3103;
-const ID_EXT_TOGGLE: usize = 3104;
-
-const ID_INS_ALL: usize = 3201;
-const ID_INS_HTTP: usize = 3202;
-const ID_INS_LOG: usize = 3203;
-const ID_INS_QUERY: usize = 3204;
-const ID_INS_DUMP: usize = 3205;
-const ID_INS_CLEAR: usize = 3206;
-const ID_INS_TOGGLE: usize = 3207;
-const ID_INS_LIST: usize = 3208;
-const ID_INS_DETAILS: usize = 3209;
-
-const ID_REPO_REFRESH: usize = 3301;
-const ID_REPO_LIST: usize = 3302;
-const ID_REPO_ACTION: usize = 3303;
-const ID_REPO_PROGRESS: usize = 3304;
-const ID_REPO_PHP_UP: usize = 3305;
-const ID_REPO_PHP_MEM: usize = 3306;
-const ID_REPO_PHP_SAVE: usize = 3307;
-const ID_REPO_PHP_IMAGICK: usize = 3308;
-
-const ID_SETUP_COMBO_BASE: usize = 3400;
-const ID_SETUP_INSTALL: usize = 3450;
-const ID_SETUP_PROGRESS: usize = 3451;
-const ID_SETUP_STATUS: usize = 3452;
-
-const ID_PROJ_CFG_SUBPATH: usize = 3501;
-const ID_PROJ_CFG_PRESET_ROOT: usize = 3502;
-const ID_PROJ_CFG_PRESET_PUBLIC: usize = 3503;
-const ID_PROJ_CFG_PRESET_WEB: usize = 3504;
-const ID_PROJ_CFG_SAVE: usize = 3505;
-const ID_PROJ_CFG_CANCEL: usize = 3506;
-const ID_ABOUT_CLOSE: usize = 3510;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum MainTab {
-    Control,
-    Locations,
-}
-
-#[derive(Clone, Default)]
-struct DownloadState {
-    active: bool,
-    status: String,
-    detail: String,
-    progress: u8,
-    done: bool,
-    success: bool,
-}
-
 pub struct PiruWampApp {
-    hwnd: HWND,
-    fonts: UiFonts,
-    in_modal: bool,
+    pub(super) hwnd: HWND,
+    pub(super) fonts: UiFonts,
+    pub(super) in_modal: bool,
 
-    apache: Arc<ApacheService>,
-    mariadb: Arc<MariaDBService>,
-    apache_running: Arc<AtomicBool>,
-    mariadb_running: Arc<AtomicBool>,
-    service_busy: Arc<AtomicBool>,
-    status_refresh_running: Arc<AtomicBool>,
-    pending_alert: Arc<Mutex<Option<(String, String)>>>,
-    last_status_check: Instant,
+    pub(super) apache: Arc<ApacheService>,
+    pub(super) mariadb: Arc<MariaDBService>,
+    pub(super) apache_running: Arc<AtomicBool>,
+    pub(super) mariadb_running: Arc<AtomicBool>,
+    pub(super) service_busy: Arc<AtomicBool>,
+    pub(super) status_refresh_running: Arc<AtomicBool>,
+    pub(super) pending_alert: Arc<Mutex<Option<(String, String)>>>,
+    pub(super) last_status_check: Instant,
 
-    tray: TrayIconManager,
-    tray_rx: Receiver<TrayCommand>,
-    tray_notified: bool,
-    should_quit: bool,
+    pub(super) tray: TrayIconManager,
+    pub(super) tray_rx: Receiver<TrayCommand>,
+    pub(super) tray_notified: bool,
+    pub(super) should_quit: bool,
 
-    active_tab: MainTab,
-    logs: Vec<String>,
-    projects: Vec<String>,
-    minimize_to_tray: bool,
-    start_minimized: bool,
+    pub(super) active_tab: MainTab,
+    pub(super) logs: Vec<String>,
+    pub(super) projects: Vec<String>,
+    pub(super) minimize_to_tray: bool,
+    pub(super) start_minimized: bool,
 
-    // Main controls
-    menu_bar: HMENU,
-    sys_menu: HMENU,
-    proj_menu: HMENU,
-    btn_tab_control: HWND,
-    btn_tab_locations: HWND,
-    btn_apache_toggle: HWND,
-    btn_apache_restart: HWND,
-    btn_mariadb_toggle: HWND,
-    btn_qa_both: HWND,
-    btn_qa_localhost: HWND,
-    btn_qa_pma: HWND,
-    btn_qa_create: HWND,
-    combo_projects: HWND,
-    btn_proj_open: HWND,
-    btn_proj_config: HWND,
-    btn_proj_refresh: HWND,
-    btn_proj_hosts: HWND,
-    btn_proj_hosts_npp: HWND,
-    btn_log_php: HWND,
-    btn_log_apache: HWND,
-    btn_log_clear: HWND,
-    edit_console: HWND,
+    pub(super) menu_bar: HMENU,
+    pub(super) sys_menu: HMENU,
+    pub(super) proj_menu: HMENU,
+    pub(super) btn_tab_control: HWND,
+    pub(super) btn_tab_locations: HWND,
+    pub(super) btn_apache_toggle: HWND,
+    pub(super) btn_apache_restart: HWND,
+    pub(super) btn_mariadb_toggle: HWND,
+    pub(super) btn_qa_both: HWND,
+    pub(super) btn_qa_localhost: HWND,
+    pub(super) btn_qa_pma: HWND,
+    pub(super) btn_qa_create: HWND,
+    pub(super) combo_projects: HWND,
+    pub(super) btn_proj_open: HWND,
+    pub(super) btn_proj_config: HWND,
+    pub(super) btn_proj_refresh: HWND,
+    pub(super) btn_proj_hosts: HWND,
+    pub(super) btn_proj_hosts_npp: HWND,
+    pub(super) btn_log_php: HWND,
+    pub(super) btn_log_apache: HWND,
+    pub(super) btn_log_clear: HWND,
+    pub(super) edit_console: HWND,
 
-    // Locations controls
-    edit_www: HWND,
-    btn_www_apply: HWND,
-    btn_www_restore: HWND,
-    btn_www_open: HWND,
-    btn_open_root: HWND,
-    btn_open_data: HWND,
-    btn_open_tmp: HWND,
-    btn_loc_notepad: HWND,
-    btn_loc_npp: HWND,
-    btn_loc_hosts: HWND,
+    pub(super) edit_www: HWND,
+    pub(super) btn_www_apply: HWND,
+    pub(super) btn_www_restore: HWND,
+    pub(super) btn_www_open: HWND,
+    pub(super) btn_open_root: HWND,
+    pub(super) btn_open_data: HWND,
+    pub(super) btn_open_tmp: HWND,
+    pub(super) btn_loc_notepad: HWND,
+    pub(super) btn_loc_npp: HWND,
+    pub(super) btn_loc_hosts: HWND,
 
-    // Secondary windows
-    hwnd_create_proj: Option<HWND>,
-    hwnd_extensions: Option<HWND>,
-    ext_list: Vec<(String, bool)>,
-    ext_filtered: Vec<(String, bool)>,
+    pub(super) hwnd_create_proj: Option<HWND>,
+    pub(super) hwnd_extensions: Option<HWND>,
+    pub(super) ext_list: Vec<(String, bool)>,
+    pub(super) ext_filtered: Vec<(String, bool)>,
 
-    hwnd_insights: Option<HWND>,
-    insights_filter: String,
-    insights_events: Vec<MonitorEvent>,
+    pub(super) hwnd_insights: Option<HWND>,
+    pub(super) insights_filter: String,
+    pub(super) insights_events: Vec<MonitorEvent>,
 
-    hwnd_repo: Option<HWND>,
-    repo_kind: Option<ComponentKind>,
-    repo_items: Vec<(String, String, bool, bool)>,
-    repo_dl: Arc<Mutex<DownloadState>>,
-    repo_refresh_done: Arc<AtomicBool>,
+    pub(super) hwnd_repo: Option<HWND>,
+    pub(super) repo_kind: Option<ComponentKind>,
+    pub(super) repo_items: Vec<(String, String, bool, bool)>,
+    pub(super) repo_dl: Arc<Mutex<DownloadState>>,
+    pub(super) repo_refresh_done: Arc<AtomicBool>,
 
-    hwnd_setup: Option<HWND>,
-    setup_options: Vec<ServiceOption>,
-    setup_selections: BTreeMap<String, String>,
-    setup_dl: Arc<Mutex<DownloadState>>,
+    pub(super) hwnd_setup: Option<HWND>,
+    pub(super) setup_options: Vec<ServiceOption>,
+    pub(super) setup_selections: BTreeMap<String, String>,
+    pub(super) setup_dl: Arc<Mutex<DownloadState>>,
 
-    hwnd_proj_config: Option<HWND>,
-    proj_config_target: Option<String>,
-    hwnd_about: Option<HWND>,
+    pub(super) hwnd_proj_config: Option<HWND>,
+    pub(super) proj_config_target: Option<String>,
+    pub(super) hwnd_about: Option<HWND>,
+    pub(super) hwnd_ports: Option<HWND>,
 }
 
 unsafe impl Send for PiruWampApp {}
@@ -287,7 +162,7 @@ impl PiruWampApp {
                 hInstance: hinstance,
                 hIcon: hicon,
                 hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-                hbrBackground: HBRUSH(0 as _),
+                hbrBackground: windows::Win32::Graphics::Gdi::HBRUSH(0 as _),
                 lpszClassName: PCWSTR(class_name.as_ptr()),
                 hIconSm: hicon,
                 ..zeroed()
@@ -354,9 +229,14 @@ impl PiruWampApp {
             if let Some(p) = icon_path {
                 if p.exists() {
                     let w = to_wide(&p.to_string_lossy());
-                    if let Ok(h) =
-                        LoadImageW(None, PCWSTR(w.as_ptr()), IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE)
-                    {
+                    if let Ok(h) = LoadImageW(
+                        None,
+                        PCWSTR(w.as_ptr()),
+                        IMAGE_ICON,
+                        0,
+                        0,
+                        LR_LOADFROMFILE | LR_DEFAULTSIZE,
+                    ) {
                         return HICON(h.0);
                     }
                 }
@@ -512,6 +392,7 @@ impl PiruWampApp {
             hwnd_proj_config: None,
             proj_config_target: None,
             hwnd_about: None,
+            hwnd_ports: None,
         };
 
         if setup_required {
@@ -555,6 +436,13 @@ impl PiruWampApp {
             MF_STRING | if use_npp { MF_CHECKED } else { MF_UNCHECKED },
             IDM_EDITOR_NPP,
             PCWSTR(to_wide("Editor: Notepad++").as_ptr()),
+        );
+        let _ = AppendMenuW(sys_menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(
+            sys_menu,
+            MF_STRING,
+            IDM_PORTS,
+            PCWSTR(to_wide("Configurar Puertos (Apache / MariaDB)").as_ptr()),
         );
         let _ = AppendMenuW(sys_menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(
@@ -604,6 +492,12 @@ impl PiruWampApp {
             PCWSTR(to_wide("Administrar Versiones de PHP").as_ptr()),
         );
         let _ = AppendMenuW(
+            php_menu,
+            MF_STRING,
+            IDM_PHP_TERMINAL,
+            PCWSTR(to_wide("Abrir Terminal con PHP").as_ptr()),
+        );
+        let _ = AppendMenuW(
             menu_bar,
             MF_POPUP,
             php_menu.0 as usize,
@@ -622,6 +516,12 @@ impl PiruWampApp {
             MF_STRING,
             IDM_APACHE_REWRITE,
             PCWSTR(to_wide("Verificar mod_rewrite").as_ptr()),
+        );
+        let _ = AppendMenuW(
+            ap_menu,
+            MF_STRING,
+            IDM_APACHE_SSL,
+            PCWSTR(to_wide("Habilitar / Regenerar SSL (HTTPS)").as_ptr()),
         );
         let _ = AppendMenuW(
             ap_menu,
@@ -775,18 +675,15 @@ impl PiruWampApp {
         self.btn_tab_control = self.create_btn(hinstance, "Control", ID_TAB_CONTROL, 500, 22, 86, 30, true);
         self.btn_tab_locations = self.create_btn(hinstance, "Ubicaciones", ID_TAB_LOCATIONS, 594, 22, 94, 30, false);
 
-        // Control Tab: Service Cards
         self.btn_apache_toggle = self.create_btn(hinstance, "Iniciar", ID_APACHE_TOGGLE, 30, 142, 200, 30, true);
         self.btn_apache_restart = self.create_btn(hinstance, "Reiniciar", ID_APACHE_RESTART, 238, 142, 92, 30, false);
         self.btn_mariadb_toggle = self.create_btn(hinstance, "Iniciar", ID_MARIADB_TOGGLE, 374, 142, 300, 30, true);
 
-        // Quick Actions
         self.btn_qa_both = self.create_btn(hinstance, "Iniciar Ambos", ID_QA_BOTH, 30, 230, 152, 30, false);
         self.btn_qa_localhost = self.create_btn(hinstance, "Localhost", ID_QA_LOCALHOST, 190, 230, 152, 30, false);
         self.btn_qa_pma = self.create_btn(hinstance, "phpMyAdmin", ID_QA_PHPMYADMIN, 350, 230, 152, 30, false);
         self.btn_qa_create = self.create_btn(hinstance, "Crear Proyecto", ID_QA_CREATE_PROJ, 510, 230, 164, 30, true);
 
-        // Projects card (2 balanced rows)
         self.btn_proj_refresh = self.create_btn(hinstance, "Refrescar", ID_PROJ_REFRESH, 434, 290, 78, 24, false);
         self.btn_proj_hosts = self.create_btn(hinstance, "Hosts", ID_PROJ_HOSTS, 518, 290, 68, 24, false);
         self.btn_proj_hosts_npp = self.create_btn(hinstance, "Hosts N++", ID_PROJ_HOSTS_NPP, 592, 290, 82, 24, false);
@@ -816,7 +713,6 @@ impl PiruWampApp {
         self.btn_proj_open = self.create_btn(hinstance, "Abrir Sitio", ID_PROJ_OPEN, 490, 322, 90, 28, false);
         self.btn_proj_config = self.create_btn(hinstance, "Configurar", ID_PROJ_CONFIG, 586, 322, 88, 28, false);
 
-        // Console header buttons + multiline edit
         self.btn_log_php = self.create_btn(hinstance, "php_errors.log", ID_LOG_PHP, 386, 380, 102, 24, false);
         self.btn_log_apache = self.create_btn(hinstance, "Apache error.log", ID_LOG_APACHE, 494, 380, 114, 24, false);
         self.btn_log_clear = self.create_btn(hinstance, "Limpiar", ID_LOG_CLEAR, 614, 380, 74, 24, false);
@@ -844,7 +740,6 @@ impl PiruWampApp {
             LPARAM(1),
         );
 
-        // Locations Tab controls
         let www_val = to_wide(&config().www_path().to_string_lossy());
         self.edit_www = CreateWindowExW(
             WS_EX_CLIENTEDGE,
@@ -926,7 +821,7 @@ impl PiruWampApp {
         let _ = InvalidateRect(Some(self.hwnd), None, true);
     }
 
-    unsafe fn update_service_buttons(&self) {
+    pub(super) unsafe fn update_service_buttons(&self) {
         let ap_on = self.apache_running.load(Ordering::SeqCst);
         let db_on = self.mariadb_running.load(Ordering::SeqCst);
 
@@ -948,19 +843,10 @@ impl PiruWampApp {
     }
 
     unsafe fn update_projects_ui(&mut self) {
-        use windows::Win32::UI::WindowsAndMessaging::{
-            CB_RESETCONTENT, DeleteMenu, GetMenuItemCount, MF_BYPOSITION,
-        };
-
-        let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-            self.combo_projects,
-            CB_RESETCONTENT,
-            None,
-            None,
-        );
+        let _ = SendMessageW(self.combo_projects, CB_RESETCONTENT, None, None);
         for p in &self.projects {
             let w = to_wide(&format!("{}.test", p));
-            let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+            let _ = SendMessageW(
                 self.combo_projects,
                 CB_ADDSTRING,
                 None,
@@ -968,12 +854,7 @@ impl PiruWampApp {
             );
         }
         if !self.projects.is_empty() {
-            let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                self.combo_projects,
-                CB_SETCURSEL,
-                Some(WPARAM(0)),
-                None,
-            );
+            let _ = SendMessageW(self.combo_projects, CB_SETCURSEL, Some(WPARAM(0)), None);
         }
         let _ = EnableWindow(self.btn_proj_open, !self.projects.is_empty());
         let _ = EnableWindow(self.btn_proj_config, !self.projects.is_empty());
@@ -1017,7 +898,7 @@ impl PiruWampApp {
         let wide = to_wide(&joined);
         let _ = SetWindowTextW(self.edit_console, PCWSTR(wide.as_ptr()));
         let len = GetWindowTextLengthW(self.edit_console);
-        let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+        let _ = SendMessageW(
             self.edit_console,
             EM_SETSEL,
             Some(WPARAM(len as usize)),
@@ -1088,11 +969,15 @@ impl PiruWampApp {
     }
 
     fn start_apache_with_check(apache: &ApacheService, alert: &Mutex<Option<(String, String)>>) {
-        if !apache.is_running() && is_port_in_use(80) {
-            let msg = "El puerto 80 ya esta en uso por otro programa. Deten ese servicio antes de iniciar Apache.".to_string();
+        let port = config().apache_port();
+        if !apache.is_running() && is_port_in_use(port) {
+            let msg = format!(
+                "El puerto {} ya esta en uso por otro programa. Deten ese servicio antes de iniciar Apache.",
+                port
+            );
             logger().log(&msg, "Apache");
             if let Ok(mut g) = alert.lock() {
-                *g = Some(("Conflicto de Puerto (80)".to_string(), msg));
+                *g = Some((format!("Conflicto de Puerto ({})", port), msg));
             }
             return;
         }
@@ -1100,11 +985,15 @@ impl PiruWampApp {
     }
 
     fn start_mariadb_with_check(mariadb: &MariaDBService, alert: &Mutex<Option<(String, String)>>) {
-        if !mariadb.is_running() && is_port_in_use(3306) {
-            let msg = "El puerto 3306 ya esta en uso por otro programa. Deten ese servicio antes de iniciar MariaDB.".to_string();
+        let port = config().mariadb_port();
+        if !mariadb.is_running() && is_port_in_use(port) {
+            let msg = format!(
+                "El puerto {} ya esta en uso por otro programa. Deten ese servicio antes de iniciar MariaDB.",
+                port
+            );
             logger().log(&msg, "MariaDB");
             if let Ok(mut g) = alert.lock() {
-                *g = Some(("Conflicto de Puerto (3306)".to_string(), msg));
+                *g = Some((format!("Conflicto de Puerto ({})", port), msg));
             }
             return;
         }
@@ -1169,6 +1058,15 @@ impl PiruWampApp {
         self.in_modal = false;
     }
 
+    fn build_http_url(host: &str, path: &str) -> String {
+        let port = config().apache_port();
+        if port == 80 {
+            format!("http://{}{}", host, path)
+        } else {
+            format!("http://{}:{}{}", host, port, path)
+        }
+    }
+
     fn open_with_selected_editor(&mut self, path: &str) {
         let editor = config().text_editor();
         if let Err(msg) = open_file_in_editor(path, &editor) {
@@ -1203,11 +1101,12 @@ impl PiruWampApp {
     }
 
     fn open_localhost(&mut self) {
+        let ap_port = config().apache_port();
         if !self.apache.is_running() {
-            if is_port_in_use(80) {
+            if is_port_in_use(ap_port) {
                 self.show_alert(
-                    "Conflicto de Puerto (80)",
-                    "El puerto 80 ya esta en uso por otro programa.",
+                    &format!("Conflicto de Puerto ({})", ap_port),
+                    &format!("El puerto {} ya esta en uso por otro programa.", ap_port),
                 );
                 return;
             }
@@ -1215,25 +1114,27 @@ impl PiruWampApp {
             self.refresh_service_flags();
             unsafe { self.update_service_buttons() };
         }
-        open_path_in_shell("http://localhost");
+        open_path_in_shell(&Self::build_http_url("localhost", ""));
     }
 
     fn open_phpmyadmin(&mut self) {
+        let ap_port = config().apache_port();
+        let db_port = config().mariadb_port();
         if !self.apache.is_running() {
-            if is_port_in_use(80) {
+            if is_port_in_use(ap_port) {
                 self.show_alert(
-                    "Conflicto de Puerto (80)",
-                    "El puerto 80 ya esta en uso por otro programa.",
+                    &format!("Conflicto de Puerto ({})", ap_port),
+                    &format!("El puerto {} ya esta en uso por otro programa.", ap_port),
                 );
                 return;
             }
             self.apache.start();
         }
         if !self.mariadb.is_running() {
-            if is_port_in_use(3306) {
+            if is_port_in_use(db_port) {
                 self.show_alert(
-                    "Conflicto de Puerto (3306)",
-                    "El puerto 3306 ya esta en uso por otro programa.",
+                    &format!("Conflicto de Puerto ({})", db_port),
+                    &format!("El puerto {} ya esta en uso por otro programa.", db_port),
                 );
                 return;
             }
@@ -1241,7 +1142,7 @@ impl PiruWampApp {
         }
         self.refresh_service_flags();
         unsafe { self.update_service_buttons() };
-        open_path_in_shell("http://localhost/phpmyadmin");
+        open_path_in_shell(&Self::build_http_url("localhost", "/phpmyadmin"));
     }
 
     fn hide_to_tray(&mut self, notify: bool) {
@@ -1335,21 +1236,10 @@ impl PiruWampApp {
             let dl = self.setup_dl.lock().unwrap().clone();
             if dl.active || dl.done {
                 unsafe {
-                    if let Ok(pb) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(
-                        Some(hwnd_s),
-                        ID_SETUP_PROGRESS as i32,
-                    ) {
-                        let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                            pb,
-                            PBM_SETPOS,
-                            Some(WPARAM(dl.progress as usize)),
-                            None,
-                        );
+                    if let Ok(pb) = GetDlgItem(Some(hwnd_s), ID_SETUP_PROGRESS as i32) {
+                        let _ = SendMessageW(pb, PBM_SETPOS, Some(WPARAM(dl.progress as usize)), None);
                     }
-                    if let Ok(st) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(
-                        Some(hwnd_s),
-                        ID_SETUP_STATUS as i32,
-                    ) {
+                    if let Ok(st) = GetDlgItem(Some(hwnd_s), ID_SETUP_STATUS as i32) {
                         let txt = to_wide(&format!("{} {}", dl.status, dl.detail));
                         let _ = SetWindowTextW(st, PCWSTR(txt.as_ptr()));
                     }
@@ -1375,10 +1265,7 @@ impl PiruWampApp {
         if let Some(hwnd_r) = self.hwnd_repo {
             if self.repo_refresh_done.swap(false, Ordering::SeqCst) {
                 unsafe {
-                    if let Ok(btn) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(
-                        Some(hwnd_r),
-                        ID_REPO_REFRESH as i32,
-                    ) {
+                    if let Ok(btn) = GetDlgItem(Some(hwnd_r), ID_REPO_REFRESH as i32) {
                         let _ = SetWindowTextW(btn, PCWSTR(to_wide("Actualizar lista").as_ptr()));
                         let _ = EnableWindow(btn, true);
                     }
@@ -1388,16 +1275,8 @@ impl PiruWampApp {
             let dl = self.repo_dl.lock().unwrap().clone();
             if dl.active || dl.done {
                 unsafe {
-                    if let Ok(pb) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(
-                        Some(hwnd_r),
-                        ID_REPO_PROGRESS as i32,
-                    ) {
-                        let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                            pb,
-                            PBM_SETPOS,
-                            Some(WPARAM(dl.progress as usize)),
-                            None,
-                        );
+                    if let Ok(pb) = GetDlgItem(Some(hwnd_r), ID_REPO_PROGRESS as i32) {
+                        let _ = SendMessageW(pb, PBM_SETPOS, Some(WPARAM(dl.progress as usize)), None);
                     }
                 }
             }
@@ -1420,1315 +1299,10 @@ impl PiruWampApp {
         }
     }
 
-    unsafe fn paint(&self) {
-        let mut ps: PAINTSTRUCT = zeroed();
-        let hdc = BeginPaint(self.hwnd, &mut ps);
-        let mut rc: RECT = zeroed();
-        let _ = GetClientRect(self.hwnd, &mut rc);
-        let _ = FillRect(hdc, &rc, self.fonts.bg_brush);
-        let _ = SetBkMode(hdc, TRANSPARENT);
-
-        let _ = SelectObject(hdc, self.fonts.title.into());
-        let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-        let mut r_title = RECT { left: 16, top: 12, right: 400, bottom: 42 };
-        let mut t_title = to_wide("PiruWamp");
-        DrawTextW(hdc, &mut t_title, &mut r_title, DT_LEFT | DT_SINGLELINE);
-
-        let _ = SelectObject(hdc, self.fonts.small.into());
-        let _ = SetTextColor(hdc, COLORREF(MUTED_TEXT));
-        let mut r_sub = RECT { left: 16, top: 42, right: 400, bottom: 60 };
-        let mut t_sub = to_wide("Entorno de desarrollo web local");
-        DrawTextW(hdc, &mut t_sub, &mut r_sub, DT_LEFT | DT_SINGLELINE);
-
-        if self.service_busy.load(Ordering::SeqCst) {
-            let _ = SetTextColor(hdc, COLORREF(ACCENT_COLOR));
-            let mut r_busy = RECT { left: 390, top: 26, right: 494, bottom: 48 };
-            let mut t_busy = to_wide("Procesando...");
-            DrawTextW(hdc, &mut t_busy, &mut r_busy, DT_LEFT | DT_SINGLELINE);
-        }
-
-        let pen_border = CreatePen(PS_SOLID, 1, COLORREF(BORDER_COLOR));
-        let old_pen = SelectObject(hdc, pen_border.into());
-        let _ = windows::Win32::Graphics::Gdi::MoveToEx(hdc, 16, 66, None);
-        let _ = windows::Win32::Graphics::Gdi::LineTo(hdc, 688, 66);
-
-        // Active tab indicator bar
-        let tab_bar_x1 = if self.active_tab == MainTab::Control { 500 } else { 594 };
-        let tab_bar_x2 = if self.active_tab == MainTab::Control { 586 } else { 688 };
-        let b_tab = CreateSolidBrush(COLORREF(ACCENT_COLOR));
-        let r_tab = RECT { left: tab_bar_x1, top: 54, right: tab_bar_x2, bottom: 57 };
-        let _ = FillRect(hdc, &r_tab, b_tab);
-        let _ = DeleteObject(b_tab.into());
-
-        let draw_card = |x1: i32, y1: i32, x2: i32, y2: i32| {
-            let old_b = SelectObject(hdc, self.fonts.panel_brush.into());
-            let _ = RoundRect(hdc, x1, y1, x2, y2, 10, 10);
-            SelectObject(hdc, old_b);
-        };
-
-        if self.active_tab == MainTab::Control {
-            draw_card(16, 78, 344, 184);
-            draw_card(360, 78, 688, 184);
-            draw_card(16, 194, 688, 272);
-            draw_card(16, 282, 688, 366);
-
-            let ap_on = self.apache_running.load(Ordering::SeqCst);
-            let db_on = self.mariadb_running.load(Ordering::SeqCst);
-
-            let draw_svc_header = |x: i32, name: &str, ver: Option<String>, port: &str, on: bool| {
-                let dot_col = if on { SUCCESS_COLOR } else { MUTED_TEXT };
-                let b_dot = CreateSolidBrush(COLORREF(dot_col));
-                let p_dot = CreatePen(PS_SOLID, 1, COLORREF(dot_col));
-                let ob = SelectObject(hdc, b_dot.into());
-                let op = SelectObject(hdc, p_dot.into());
-                let _ = Ellipse(hdc, x + 14, 96, x + 24, 106);
-                SelectObject(hdc, ob);
-                SelectObject(hdc, op);
-                let _ = DeleteObject(b_dot.into());
-                let _ = DeleteObject(p_dot.into());
-
-                let _ = SelectObject(hdc, self.fonts.heading.into());
-                let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-                let mut r_n = RECT { left: x + 30, top: 91, right: x + 200, bottom: 112 };
-                let mut t_n = to_wide(name);
-                DrawTextW(hdc, &mut t_n, &mut r_n, DT_LEFT | DT_SINGLELINE);
-
-                let badge_bg = if on { SUCCESS_SOFT } else { BG_COLOR };
-                let badge_fg = if on { SUCCESS_COLOR } else { MUTED_TEXT };
-                let b_badge = CreateSolidBrush(COLORREF(badge_bg));
-                let ob2 = SelectObject(hdc, b_badge.into());
-                let _ = RoundRect(hdc, x + 236, 90, x + 314, 110, 10, 10);
-                SelectObject(hdc, ob2);
-                let _ = DeleteObject(b_badge.into());
-
-                let _ = SelectObject(hdc, self.fonts.small.into());
-                let _ = SetTextColor(hdc, COLORREF(badge_fg));
-                let mut r_b = RECT { left: x + 244, top: 92, right: x + 310, bottom: 108 };
-                let mut t_b = to_wide(if on { "Activo" } else { "Detenido" });
-                DrawTextW(hdc, &mut t_b, &mut r_b, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-
-                let ver_txt = ver.unwrap_or_else(|| "No configurado".to_string());
-                let sub = if on { format!("{} - {}", ver_txt, port) } else { ver_txt };
-                let _ = SelectObject(hdc, self.fonts.small.into());
-                let _ = SetTextColor(hdc, COLORREF(MUTED_TEXT));
-                let mut r_s = RECT { left: x + 14, top: 116, right: x + 314, bottom: 134 };
-                let mut t_s = to_wide(&sub);
-                DrawTextW(hdc, &mut t_s, &mut r_s, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-            };
-
-            draw_svc_header(16, "Apache", config().active_apache_version(), "Puerto 80", ap_on);
-            draw_svc_header(360, "MariaDB", config().active_mariadb_version(), "Puerto 3306", db_on);
-
-            let _ = SelectObject(hdc, self.fonts.heading.into());
-            let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-            let mut r_qa = RECT { left: 30, top: 204, right: 300, bottom: 224 };
-            let mut t_qa = to_wide("Acciones Rapidas");
-            DrawTextW(hdc, &mut t_qa, &mut r_qa, DT_LEFT | DT_SINGLELINE);
-
-            let php_ver = config().active_php_version().unwrap_or_else(|| "Sin PHP".to_string());
-            let b_php = CreateSolidBrush(COLORREF(ACCENT_SOFT));
-            let obp = SelectObject(hdc, b_php.into());
-            let _ = RoundRect(hdc, 540, 202, 674, 222, 8, 8);
-            SelectObject(hdc, obp);
-            let _ = DeleteObject(b_php.into());
-            let _ = SelectObject(hdc, self.fonts.small.into());
-            let _ = SetTextColor(hdc, COLORREF(ACCENT_COLOR));
-            let mut r_php = RECT { left: 548, top: 204, right: 670, bottom: 220 };
-            let mut t_php = to_wide(&format!("PHP: {}", php_ver));
-            DrawTextW(hdc, &mut t_php, &mut r_php, DT_LEFT | DT_SINGLELINE);
-
-            let _ = SelectObject(hdc, self.fonts.heading.into());
-            let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-            let mut r_pr = RECT { left: 30, top: 291, right: 350, bottom: 311 };
-            let mut t_pr = to_wide(&format!("Proyectos ({})", self.projects.len()));
-            DrawTextW(hdc, &mut t_pr, &mut r_pr, DT_LEFT | DT_SINGLELINE);
-
-            let _ = SelectObject(hdc, self.fonts.heading.into());
-            let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-            let mut r_con = RECT { left: 16, top: 382, right: 300, bottom: 404 };
-            let mut t_con = to_wide("Consola de Eventos");
-            DrawTextW(hdc, &mut t_con, &mut r_con, DT_LEFT | DT_SINGLELINE);
-        } else {
-            draw_card(16, 78, 688, 166);
-            draw_card(16, 178, 688, 326);
-            draw_card(16, 338, 688, 478);
-            draw_card(16, 490, 688, 572);
-
-            let _ = SelectObject(hdc, self.fonts.heading.into());
-            let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-            let mut r1 = RECT { left: 30, top: 92, right: 500, bottom: 112 };
-            let mut t1 = to_wide("Carpeta de Proyectos (DocumentRoot / www)");
-            DrawTextW(hdc, &mut t1, &mut r1, DT_LEFT | DT_SINGLELINE);
-
-            let mut r2 = RECT { left: 30, top: 190, right: 500, bottom: 210 };
-            let mut t2 = to_wide("Directorios Base de PiruWamp");
-            DrawTextW(hdc, &mut t2, &mut r2, DT_LEFT | DT_SINGLELINE);
-
-            let dirs = [
-                ("Raiz de PiruWamp", config().wamp_root_str(), 218),
-                ("Datos MariaDB (data/)", config().data_path().to_string_lossy().to_string(), 252),
-                ("Temporales (tmp/)", config().tmp_path().to_string_lossy().to_string(), 286),
-            ];
-            for (lbl, val, y) in dirs {
-                let _ = SelectObject(hdc, self.fonts.body.into());
-                let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-                let mut rl = RECT { left: 30, top: y, right: 210, bottom: y + 22 };
-                let mut tl = to_wide(lbl);
-                DrawTextW(hdc, &mut tl, &mut rl, DT_LEFT | DT_SINGLELINE);
-
-                let _ = SelectObject(hdc, self.fonts.small.into());
-                let _ = SetTextColor(hdc, COLORREF(MUTED_TEXT));
-                let mut rv = RECT { left: 216, top: y + 2, right: 598, bottom: y + 22 };
-                let mut tv = to_wide(&val);
-                DrawTextW(hdc, &mut tv, &mut rv, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-            }
-
-            let _ = SelectObject(hdc, self.fonts.heading.into());
-            let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-            let mut r3 = RECT { left: 30, top: 350, right: 500, bottom: 370 };
-            let mut t3 = to_wide("Servicios y Versiones Activas (bin/)");
-            DrawTextW(hdc, &mut t3, &mut r3, DT_LEFT | DT_SINGLELINE);
-
-            let versions = [
-                ("Apache", config().active_apache_version(), 378),
-                ("PHP", config().active_php_version(), 402),
-                ("MariaDB", config().active_mariadb_version(), 426),
-                ("phpMyAdmin", config().active_phpmyadmin_version(), 450),
-            ];
-            for (svc, ver, y) in versions {
-                let _ = SelectObject(hdc, self.fonts.body.into());
-                let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-                let mut rs = RECT { left: 30, top: y, right: 180, bottom: y + 20 };
-                let mut ts = to_wide(svc);
-                DrawTextW(hdc, &mut ts, &mut rs, DT_LEFT | DT_SINGLELINE);
-
-                let _ = SetTextColor(hdc, COLORREF(MUTED_TEXT));
-                let mut rv = RECT { left: 190, top: y, right: 660, bottom: y + 20 };
-                let mut tv = to_wide(&ver.unwrap_or_else(|| "No configurado".to_string()));
-                DrawTextW(hdc, &mut tv, &mut rv, DT_LEFT | DT_SINGLELINE);
-            }
-
-            let _ = SelectObject(hdc, self.fonts.heading.into());
-            let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-            let mut r4 = RECT { left: 30, top: 500, right: 500, bottom: 520 };
-            let mut t4 = to_wide("Editor de Texto y Archivo Hosts");
-            DrawTextW(hdc, &mut t4, &mut r4, DT_LEFT | DT_SINGLELINE);
-
-            let ed = config().text_editor();
-            let ed_label = if ed.eq_ignore_ascii_case("notepad++") {
-                "Editor activo: Notepad++"
-            } else {
-                "Editor activo: Bloc de notas (Notepad)"
-            };
-            let _ = SelectObject(hdc, self.fonts.body.into());
-            let _ = SetTextColor(hdc, COLORREF(MUTED_TEXT));
-            let mut r_ed = RECT { left: 30, top: 530, right: 348, bottom: 552 };
-            let mut t_ed = to_wide(ed_label);
-            DrawTextW(hdc, &mut t_ed, &mut r_ed, DT_LEFT | DT_SINGLELINE);
-        }
-
-        SelectObject(hdc, old_pen);
-        let _ = DeleteObject(pen_border.into());
-        let _ = EndPaint(self.hwnd, &ps);
-    }
-
-    fn center_over_main(&self, w: i32, h: i32) -> (i32, i32) {
-        let mut rc: RECT = unsafe { zeroed() };
-        if unsafe { GetWindowRect(self.hwnd, &mut rc) }.is_ok() {
-            let cx = (rc.left + rc.right) / 2;
-            let cy = (rc.top + rc.bottom) / 2;
-            return ((cx - w / 2).max(20), (cy - h / 2).max(20));
-        }
-        (220, 160)
-    }
-
-    fn open_about_window(&mut self) {
-        unsafe {
-            if let Some(h) = self.hwnd_about {
-                if IsWindow(Some(h)).as_bool() {
-                    let _ = SetForegroundWindow(h);
-                    return;
-                }
-            }
-            let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
-            let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
-
-            let (px, py) = self.center_over_main(380, 210);
-            let hwnd = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(cls.as_ptr()),
-                PCWSTR(to_wide("Acerca de PiruWamp").as_ptr()),
-                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                px,
-                py,
-                380,
-                210,
-                Some(self.hwnd),
-                None,
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
-
-            let lbl_cls = to_wide("STATIC");
-            let lines = [
-                ("PiruWamp", self.fonts.heading, 18),
-                ("Edicion Rust + Win32 Nativo", self.fonts.body, 46),
-                ("Gestor WAMP ligero y portatil para Windows.", self.fonts.body, 72),
-                ("Autor: Pirulug", self.fonts.body, 98),
-            ];
-            for (text, font, y) in lines {
-                let lbl = CreateWindowExW(
-                    WINDOW_EX_STYLE(0),
-                    PCWSTR(lbl_cls.as_ptr()),
-                    PCWSTR(to_wide(text).as_ptr()),
-                    WS_CHILD | WS_VISIBLE,
-                    20,
-                    y,
-                    330,
-                    22,
-                    Some(hwnd),
-                    None,
-                    Some(hinstance),
-                    None,
-                )
-                .unwrap_or_default();
-                let _ = PostMessageW(Some(lbl), WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1));
-            }
-
-            let btn_cls = to_wide("BUTTON");
-            let b_close = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(btn_cls.as_ptr()),
-                PCWSTR(to_wide("Cerrar").as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
-                262,
-                134,
-                88,
-                28,
-                Some(hwnd),
-                Some(HMENU(ID_ABOUT_CLOSE as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(b_close), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            self.hwnd_about = Some(hwnd);
-        }
-    }
-
-    fn open_create_project_window(&mut self) {
-        unsafe {
-            if let Some(h) = self.hwnd_create_proj {
-                if IsWindow(Some(h)).as_bool() {
-                    let _ = SetForegroundWindow(h);
-                    return;
-                }
-            }
-            let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
-            let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
-
-            let (px, py) = self.center_over_main(360, 170);
-            let title = to_wide("Crear Proyecto");
-            let hwnd = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(cls.as_ptr()),
-                PCWSTR(title.as_ptr()),
-                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                px,
-                py,
-                360,
-                170,
-                Some(self.hwnd),
-                None,
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
-
-            let lbl_cls = to_wide("STATIC");
-            let lbl_txt = to_wide("Nombre del proyecto (ej. miweb):");
-            let lbl = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(lbl_cls.as_ptr()),
-                PCWSTR(lbl_txt.as_ptr()),
-                WS_CHILD | WS_VISIBLE,
-                16,
-                16,
-                310,
-                20,
-                Some(hwnd),
-                None,
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(lbl), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let edit_cls = to_wide("EDIT");
-            let edit = CreateWindowExW(
-                WS_EX_CLIENTEDGE,
-                PCWSTR(edit_cls.as_ptr()),
-                PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(0x0080),
-                16,
-                42,
-                312,
-                26,
-                Some(hwnd),
-                Some(HMENU(ID_CREATE_PROJ_EDIT as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(edit), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let btn_cls = to_wide("BUTTON");
-            let b_ok = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(btn_cls.as_ptr()),
-                PCWSTR(to_wide("Crear").as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
-                156,
-                84,
-                80,
-                28,
-                Some(hwnd),
-                Some(HMENU(ID_CREATE_PROJ_OK as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(b_ok), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let b_cancel = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(btn_cls.as_ptr()),
-                PCWSTR(to_wide("Cancelar").as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-                246,
-                84,
-                82,
-                28,
-                Some(hwnd),
-                Some(HMENU(ID_CREATE_PROJ_CANCEL as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(b_cancel), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-            let _ = SetFocus(Some(edit));
-            self.hwnd_create_proj = Some(hwnd);
-        }
-    }
-
-    fn open_project_config_window(&mut self, project_name: &str) {
-        self.proj_config_target = Some(project_name.to_string());
-        unsafe {
-            if let Some(h) = self.hwnd_proj_config {
-                if IsWindow(Some(h)).as_bool() {
-                    let _ = DestroyWindow(h);
-                }
-            }
-            let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
-            let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
-
-            let (px, py) = self.center_over_main(440, 215);
-            let title = to_wide(&format!("Configurar Proyecto: {}", project_name));
-            let hwnd = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(cls.as_ptr()),
-                PCWSTR(title.as_ptr()),
-                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                px,
-                py,
-                440,
-                215,
-                Some(self.hwnd),
-                None,
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
-
-            let lbl_cls = to_wide("STATIC");
-            let lbl_txt = to_wide("Subcarpeta DocumentRoot (ej. public para Laravel, vacio = raiz):");
-            let lbl = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(lbl_cls.as_ptr()),
-                PCWSTR(lbl_txt.as_ptr()),
-                WS_CHILD | WS_VISIBLE,
-                16,
-                14,
-                396,
-                20,
-                Some(hwnd),
-                None,
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(lbl), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let current_sub = config().get_project_docroot(project_name);
-            let edit_cls = to_wide("EDIT");
-            let edit = CreateWindowExW(
-                WS_EX_CLIENTEDGE,
-                PCWSTR(edit_cls.as_ptr()),
-                PCWSTR(to_wide(&current_sub).as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(0x0080),
-                16,
-                40,
-                392,
-                26,
-                Some(hwnd),
-                Some(HMENU(ID_PROJ_CFG_SUBPATH as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(edit), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let btn_cls = to_wide("BUTTON");
-            let presets = [
-                ("Raiz (/)", ID_PROJ_CFG_PRESET_ROOT, 16, 90),
-                ("public (Laravel)", ID_PROJ_CFG_PRESET_PUBLIC, 114, 130),
-                ("web", ID_PROJ_CFG_PRESET_WEB, 252, 70),
-            ];
-            for (lbl, id, x, w) in presets {
-                let b = CreateWindowExW(
-                    WINDOW_EX_STYLE(0),
-                    PCWSTR(btn_cls.as_ptr()),
-                    PCWSTR(to_wide(lbl).as_ptr()),
-                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                    x,
-                    78,
-                    w,
-                    26,
-                    Some(hwnd),
-                    Some(HMENU(id as _)),
-                    Some(hinstance),
-                    None,
-                )
-                .unwrap_or_default();
-                let _ = PostMessageW(Some(b), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-            }
-
-            let b_save = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(btn_cls.as_ptr()),
-                PCWSTR(to_wide("Guardar y Aplicar").as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
-                172,
-                130,
-                140,
-                28,
-                Some(hwnd),
-                Some(HMENU(ID_PROJ_CFG_SAVE as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(b_save), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let b_cancel = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(btn_cls.as_ptr()),
-                PCWSTR(to_wide("Cancelar").as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-                320,
-                130,
-                88,
-                28,
-                Some(hwnd),
-                Some(HMENU(ID_PROJ_CFG_CANCEL as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(b_cancel), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let _ = SetFocus(Some(edit));
-            self.hwnd_proj_config = Some(hwnd);
-        }
-    }
-
-    fn open_extensions_window(&mut self) {
-        self.ext_list = PHPManager::get_extensions();
-        unsafe {
-            if let Some(h) = self.hwnd_extensions {
-                if IsWindow(Some(h)).as_bool() {
-                    let _ = SetForegroundWindow(h);
-                    self.refresh_extensions_list();
-                    return;
-                }
-            }
-            let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
-            let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
-
-            let (px, py) = self.center_over_main(420, 420);
-            let hwnd = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(cls.as_ptr()),
-                PCWSTR(to_wide("Extensiones de PHP").as_ptr()),
-                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                px,
-                py,
-                420,
-                420,
-                Some(self.hwnd),
-                None,
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
-
-            let edit_cls = to_wide("EDIT");
-            let edit = CreateWindowExW(
-                WS_EX_CLIENTEDGE,
-                PCWSTR(edit_cls.as_ptr()),
-                PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                14,
-                14,
-                290,
-                26,
-                Some(hwnd),
-                Some(HMENU(ID_EXT_FILTER as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(edit), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let btn_cls = to_wide("BUTTON");
-            let b_rel = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(btn_cls.as_ptr()),
-                PCWSTR(to_wide("Recargar").as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                312,
-                14,
-                82,
-                26,
-                Some(hwnd),
-                Some(HMENU(ID_EXT_RELOAD as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(b_rel), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let lb_cls = to_wide("LISTBOX");
-            let lb = CreateWindowExW(
-                WS_EX_CLIENTEDGE,
-                PCWSTR(lb_cls.as_ptr()),
-                PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_BORDER | WINDOW_STYLE(LBS_NOTIFY as u32),
-                14,
-                50,
-                380,
-                284,
-                Some(hwnd),
-                Some(HMENU(ID_EXT_LIST as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(lb), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let b_tog = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(btn_cls.as_ptr()),
-                PCWSTR(to_wide("Activar / Desactivar Seleccionada").as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
-                14,
-                342,
-                380,
-                28,
-                Some(hwnd),
-                Some(HMENU(ID_EXT_TOGGLE as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(b_tog), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            self.hwnd_extensions = Some(hwnd);
-            self.refresh_extensions_list();
-        }
-    }
-
-    fn refresh_extensions_list(&mut self) {
-        let Some(hwnd) = self.hwnd_extensions else { return };
-        unsafe {
-            let filter = Self::get_child_text(hwnd, ID_EXT_FILTER as i32).to_lowercase();
-            let Ok(lb) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(Some(hwnd), ID_EXT_LIST as i32) else {
-                return;
-            };
-            let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(lb, LB_RESETCONTENT, None, None);
-            self.ext_filtered.clear();
-            for (name, enabled) in &self.ext_list {
-                if !filter.is_empty() && !name.to_lowercase().contains(&filter) {
-                    continue;
-                }
-                self.ext_filtered.push((name.clone(), *enabled));
-                let mark = if *enabled { "[Activa] " } else { "[Inactiva] " };
-                let w = to_wide(&format!("{}{}", mark, name));
-                let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                    lb,
-                    LB_ADDSTRING,
-                    None,
-                    Some(LPARAM(w.as_ptr() as isize)),
-                );
-            }
-        }
-    }
-
-    fn open_insights_window(&mut self) {
-        unsafe {
-            if let Some(h) = self.hwnd_insights {
-                if IsWindow(Some(h)).as_bool() {
-                    let _ = SetForegroundWindow(h);
-                    self.refresh_insights_list();
-                    return;
-                }
-            }
-            let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
-            let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
-
-            let (px, py) = self.center_over_main(660, 460);
-            let hwnd = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(cls.as_ptr()),
-                PCWSTR(to_wide("PiruWamp Insights - Monitor en Vivo").as_ptr()),
-                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                px,
-                py,
-                660,
-                460,
-                Some(self.hwnd),
-                None,
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
-
-            let btn_cls = to_wide("BUTTON");
-            let filters = [
-                ("ALL", ID_INS_ALL, 14, 54),
-                ("HTTP", ID_INS_HTTP, 74, 60),
-                ("LOG", ID_INS_LOG, 140, 56),
-                ("QUERY", ID_INS_QUERY, 202, 66),
-                ("DUMP", ID_INS_DUMP, 274, 60),
-            ];
-            for (lbl, id, x, w) in filters {
-                let b = CreateWindowExW(
-                    WINDOW_EX_STYLE(0),
-                    PCWSTR(btn_cls.as_ptr()),
-                    PCWSTR(to_wide(lbl).as_ptr()),
-                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                    x,
-                    14,
-                    w,
-                    26,
-                    Some(hwnd),
-                    Some(HMENU(id as _)),
-                    Some(hinstance),
-                    None,
-                )
-                .unwrap_or_default();
-                let _ = PostMessageW(Some(b), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-            }
-
-            let b_clr = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(btn_cls.as_ptr()),
-                PCWSTR(to_wide("Limpiar").as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                432,
-                14,
-                76,
-                26,
-                Some(hwnd),
-                Some(HMENU(ID_INS_CLEAR as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(b_clr), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let mon_txt = if live_monitor().is_running() {
-                "Detener Monitor"
-            } else {
-                "Iniciar Monitor"
-            };
-            let b_tog = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(btn_cls.as_ptr()),
-                PCWSTR(to_wide(mon_txt).as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                516,
-                14,
-                118,
-                26,
-                Some(hwnd),
-                Some(HMENU(ID_INS_TOGGLE as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(b_tog), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let lb_cls = to_wide("LISTBOX");
-            let lb = CreateWindowExW(
-                WS_EX_CLIENTEDGE,
-                PCWSTR(lb_cls.as_ptr()),
-                PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_BORDER | WINDOW_STYLE(LBS_NOTIFY as u32),
-                14,
-                50,
-                620,
-                220,
-                Some(hwnd),
-                Some(HMENU(ID_INS_LIST as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(lb), WM_SETFONT, WPARAM(self.fonts.mono.0 as usize), LPARAM(1));
-
-            let edit_cls = to_wide("EDIT");
-            let det = CreateWindowExW(
-                WS_EX_CLIENTEDGE,
-                PCWSTR(edit_cls.as_ptr()),
-                PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE | WS_VSCROLL | WINDOW_STYLE(0x0004 | 0x0040 | 0x0800),
-                14,
-                280,
-                620,
-                130,
-                Some(hwnd),
-                Some(HMENU(ID_INS_DETAILS as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(det), WM_SETFONT, WPARAM(self.fonts.mono.0 as usize), LPARAM(1));
-
-            self.hwnd_insights = Some(hwnd);
-            self.refresh_insights_list();
-        }
-    }
-
-    fn refresh_insights_list(&mut self) {
-        let Some(hwnd) = self.hwnd_insights else { return };
-        unsafe {
-            let Ok(lb) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(Some(hwnd), ID_INS_LIST as i32) else {
-                return;
-            };
-            let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(lb, LB_RESETCONTENT, None, None);
-            let events = live_monitor().get_events();
-            self.insights_events.clear();
-            for evt in events.into_iter().rev() {
-                if self.insights_filter != "ALL" && evt.event_type != self.insights_filter {
-                    continue;
-                }
-                let line = format!("[{}] [{}] {}", evt.time, evt.badge, evt.title);
-                self.insights_events.push(evt);
-                let w = to_wide(&line);
-                let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                    lb,
-                    LB_ADDSTRING,
-                    None,
-                    Some(LPARAM(w.as_ptr() as isize)),
-                );
-            }
-        }
-    }
-
-    fn open_repo_window(&mut self, kind: ComponentKind) {
-        self.repo_kind = Some(kind);
-        let title = match kind {
-            ComponentKind::Apache => "Gestor de Versiones de Apache",
-            ComponentKind::Php => "Gestor de Versiones de PHP",
-            ComponentKind::MariaDb => "Gestor de Versiones de MariaDB",
-            ComponentKind::PhpMyAdmin => "Gestor de Versiones de phpMyAdmin",
-        };
-        unsafe {
-            if let Some(h) = self.hwnd_repo {
-                if IsWindow(Some(h)).as_bool() {
-                    let _ = DestroyWindow(h);
-                }
-            }
-            let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
-            let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
-
-            let height = if kind == ComponentKind::Php { 440 } else { 350 };
-            let (px, py) = self.center_over_main(520, height);
-            let hwnd = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(cls.as_ptr()),
-                PCWSTR(to_wide(title).as_ptr()),
-                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                px,
-                py,
-                520,
-                height,
-                Some(self.hwnd),
-                None,
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
-
-            let btn_cls = to_wide("BUTTON");
-            let b_ref = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(btn_cls.as_ptr()),
-                PCWSTR(to_wide("Actualizar lista").as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                374,
-                12,
-                120,
-                26,
-                Some(hwnd),
-                Some(HMENU(ID_REPO_REFRESH as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(b_ref), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let lb_cls = to_wide("LISTBOX");
-            let lb = CreateWindowExW(
-                WS_EX_CLIENTEDGE,
-                PCWSTR(lb_cls.as_ptr()),
-                PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_BORDER | WINDOW_STYLE(LBS_NOTIFY as u32),
-                14,
-                46,
-                480,
-                190,
-                Some(hwnd),
-                Some(HMENU(ID_REPO_LIST as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(lb), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let b_act = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(btn_cls.as_ptr()),
-                PCWSTR(to_wide("Activar / Descargar e Instalar").as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
-                14,
-                244,
-                240,
-                28,
-                Some(hwnd),
-                Some(HMENU(ID_REPO_ACTION as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(b_act), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            let pb = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PROGRESS_CLASSW,
-                PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE,
-                264,
-                248,
-                230,
-                20,
-                Some(hwnd),
-                Some(HMENU(ID_REPO_PROGRESS as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                pb,
-                PBM_SETRANGE32,
-                Some(WPARAM(0)),
-                Some(LPARAM(100)),
-            );
-
-            if kind == ComponentKind::Php {
-                let (up, mem) = PHPManager::get_php_limits();
-                let lbl_cls = to_wide("STATIC");
-                let l_up = CreateWindowExW(
-                    WINDOW_EX_STYLE(0),
-                    PCWSTR(lbl_cls.as_ptr()),
-                    PCWSTR(to_wide("upload_max (MB):").as_ptr()),
-                    WS_CHILD | WS_VISIBLE,
-                    14,
-                    290,
-                    120,
-                    20,
-                    Some(hwnd),
-                    None,
-                    Some(hinstance),
-                    None,
-                )
-                .unwrap_or_default();
-                let _ = PostMessageW(Some(l_up), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-                let edit_cls = to_wide("EDIT");
-                let e_up = CreateWindowExW(
-                    WS_EX_CLIENTEDGE,
-                    PCWSTR(edit_cls.as_ptr()),
-                    PCWSTR(to_wide(&up.to_string()).as_ptr()),
-                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                    136,
-                    288,
-                    70,
-                    24,
-                    Some(hwnd),
-                    Some(HMENU(ID_REPO_PHP_UP as _)),
-                    Some(hinstance),
-                    None,
-                )
-                .unwrap_or_default();
-                let _ = PostMessageW(Some(e_up), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-                let l_mem = CreateWindowExW(
-                    WINDOW_EX_STYLE(0),
-                    PCWSTR(lbl_cls.as_ptr()),
-                    PCWSTR(to_wide("memory_limit (MB):").as_ptr()),
-                    WS_CHILD | WS_VISIBLE,
-                    220,
-                    290,
-                    126,
-                    20,
-                    Some(hwnd),
-                    None,
-                    Some(hinstance),
-                    None,
-                )
-                .unwrap_or_default();
-                let _ = PostMessageW(Some(l_mem), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-                let e_mem = CreateWindowExW(
-                    WS_EX_CLIENTEDGE,
-                    PCWSTR(edit_cls.as_ptr()),
-                    PCWSTR(to_wide(&mem.to_string()).as_ptr()),
-                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                    350,
-                    288,
-                    70,
-                    24,
-                    Some(hwnd),
-                    Some(HMENU(ID_REPO_PHP_MEM as _)),
-                    Some(hinstance),
-                    None,
-                )
-                .unwrap_or_default();
-                let _ = PostMessageW(Some(e_mem), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-                let b_save = CreateWindowExW(
-                    WINDOW_EX_STYLE(0),
-                    PCWSTR(btn_cls.as_ptr()),
-                    PCWSTR(to_wide("Guardar Limites").as_ptr()),
-                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                    14,
-                    326,
-                    140,
-                    28,
-                    Some(hwnd),
-                    Some(HMENU(ID_REPO_PHP_SAVE as _)),
-                    Some(hinstance),
-                    None,
-                )
-                .unwrap_or_default();
-                let _ = PostMessageW(Some(b_save), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-                let im_installed = PHPManager::is_imagick_installed();
-                let b_im = CreateWindowExW(
-                    WINDOW_EX_STYLE(0),
-                    PCWSTR(btn_cls.as_ptr()),
-                    PCWSTR(
-                        to_wide(if im_installed {
-                            "PECL Imagick: Instalado"
-                        } else {
-                            "Instalar Imagick"
-                        })
-                        .as_ptr(),
-                    ),
-                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                    168,
-                    326,
-                    180,
-                    28,
-                    Some(hwnd),
-                    Some(HMENU(ID_REPO_PHP_IMAGICK as _)),
-                    Some(hinstance),
-                    None,
-                )
-                .unwrap_or_default();
-                let _ = PostMessageW(Some(b_im), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-                let _ = EnableWindow(b_im, !im_installed);
-            }
-
-            self.hwnd_repo = Some(hwnd);
-            self.refresh_repo_list();
-        }
-    }
-
-    fn refresh_repo_list(&mut self) {
-        let (Some(hwnd), Some(kind)) = (self.hwnd_repo, self.repo_kind) else {
-            return;
-        };
-        let mut available = Repository::load_available_versions(kind);
-        let installed = Repository::get_installed_versions(kind);
-        for inst in &installed {
-            available.entry(inst.clone()).or_default();
-        }
-        let active = match kind {
-            ComponentKind::Apache => config().active_apache_version(),
-            ComponentKind::Php => config().active_php_version(),
-            ComponentKind::MariaDb => config().active_mariadb_version(),
-            ComponentKind::PhpMyAdmin => config().active_phpmyadmin_version(),
-        };
-
-        self.repo_items.clear();
-        unsafe {
-            let Ok(lb) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(Some(hwnd), ID_REPO_LIST as i32) else {
-                return;
-            };
-            let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(lb, LB_RESETCONTENT, None, None);
-            for (name, url) in available {
-                let is_inst = installed.contains(&name);
-                let is_act = active.as_deref() == Some(name.as_str());
-                let tag = if is_act {
-                    "[Activo]"
-                } else if is_inst {
-                    "[Instalado]"
-                } else {
-                    "[Disponible]"
-                };
-                let line = format!("{}  {}", name, tag);
-                self.repo_items.push((name, url, is_inst, is_act));
-                let w = to_wide(&line);
-                let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                    lb,
-                    LB_ADDSTRING,
-                    None,
-                    Some(LPARAM(w.as_ptr() as isize)),
-                );
-            }
-        }
-    }
-
-    fn open_setup_window(&mut self) {
-        unsafe {
-            let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
-            let cls = to_wide("PiruWampSubWinClass");
-            Self::register_sub_class(hinstance, &cls);
-
-            let height = 140 + (self.setup_options.len() as i32 * 36);
-            let hwnd = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(cls.as_ptr()),
-                PCWSTR(to_wide("Asistente de Configuracion Inicial").as_ptr()),
-                WS_OVERLAPPED | WS_CAPTION | WS_VISIBLE,
-                220,
-                160,
-                460,
-                height,
-                Some(self.hwnd),
-                None,
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut PiruWampApp as isize);
-            apply_win11_window_style(hwnd);
-
-            let lbl_cls = to_wide("STATIC");
-            let combo_cls = to_wide("COMBOBOX");
-            let mut y = 16;
-            for (idx, opt) in self.setup_options.iter().enumerate() {
-                let l = CreateWindowExW(
-                    WINDOW_EX_STYLE(0),
-                    PCWSTR(lbl_cls.as_ptr()),
-                    PCWSTR(to_wide(opt.title).as_ptr()),
-                    WS_CHILD | WS_VISIBLE,
-                    16,
-                    y + 4,
-                    160,
-                    22,
-                    Some(hwnd),
-                    None,
-                    Some(hinstance),
-                    None,
-                )
-                .unwrap_or_default();
-                let _ = PostMessageW(Some(l), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-                let cb = CreateWindowExW(
-                    WINDOW_EX_STYLE(0),
-                    PCWSTR(combo_cls.as_ptr()),
-                    PCWSTR::null(),
-                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(CBS_DROPDOWNLIST as u32) | WS_VSCROLL,
-                    184,
-                    y,
-                    246,
-                    200,
-                    Some(hwnd),
-                    Some(HMENU((ID_SETUP_COMBO_BASE + idx) as _)),
-                    Some(hinstance),
-                    None,
-                )
-                .unwrap_or_default();
-                let _ = PostMessageW(Some(cb), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-                let mut sel_idx = 0usize;
-                for (vi, ver) in opt.versions.iter().enumerate() {
-                    if ver == &opt.selected {
-                        sel_idx = vi;
-                    }
-                    let txt = if opt.installed.contains(ver) {
-                        format!("{} (Instalado)", ver)
-                    } else {
-                        ver.clone()
-                    };
-                    let w = to_wide(&txt);
-                    let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                        cb,
-                        CB_ADDSTRING,
-                        None,
-                        Some(LPARAM(w.as_ptr() as isize)),
-                    );
-                }
-                let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                    cb,
-                    CB_SETCURSEL,
-                    Some(WPARAM(sel_idx)),
-                    None,
-                );
-                y += 36;
-            }
-
-            let st = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(lbl_cls.as_ptr()),
-                PCWSTR(to_wide("Listo para instalar.").as_ptr()),
-                WS_CHILD | WS_VISIBLE,
-                16,
-                y,
-                414,
-                20,
-                Some(hwnd),
-                Some(HMENU(ID_SETUP_STATUS as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(st), WM_SETFONT, WPARAM(self.fonts.small.0 as usize), LPARAM(1));
-
-            let pb = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PROGRESS_CLASSW,
-                PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE,
-                16,
-                y + 24,
-                260,
-                22,
-                Some(hwnd),
-                Some(HMENU(ID_SETUP_PROGRESS as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                pb,
-                PBM_SETRANGE32,
-                Some(WPARAM(0)),
-                Some(LPARAM(100)),
-            );
-
-            let btn_cls = to_wide("BUTTON");
-            let b_inst = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(btn_cls.as_ptr()),
-                PCWSTR(to_wide("Descargar e Instalar").as_ptr()),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
-                286,
-                y + 20,
-                144,
-                28,
-                Some(hwnd),
-                Some(HMENU(ID_SETUP_INSTALL as _)),
-                Some(hinstance),
-                None,
-            )
-            .unwrap_or_default();
-            let _ = PostMessageW(Some(b_inst), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
-
-            self.hwnd_setup = Some(hwnd);
-        }
-    }
-
-    unsafe fn register_sub_class(hinstance: HINSTANCE, cls: &[u16]) {
-        let wc = WNDCLASSEXW {
-            cbSize: size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(sub_wnd_proc),
-            hInstance: hinstance,
-            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            hbrBackground: CreateSolidBrush(COLORREF(BG_COLOR)),
-            lpszClassName: PCWSTR(cls.as_ptr()),
-            ..zeroed()
-        };
-        RegisterClassExW(&wc);
-    }
-
-    unsafe fn get_child_text(parent: HWND, id: i32) -> String {
-        let Ok(ctrl) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(Some(parent), id) else {
-            return String::new();
-        };
-        let len = GetWindowTextLengthW(ctrl);
-        if len <= 0 {
-            return String::new();
-        }
-        let mut buf = vec![0u16; (len + 1) as usize];
-        let copied = GetWindowTextW(ctrl, &mut buf);
-        String::from_utf16_lossy(&buf[..copied as usize])
-    }
-
     unsafe fn toggle_selected_extension(&mut self) {
         if let Some(h) = self.hwnd_extensions {
-            if let Ok(lb) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(Some(h), ID_EXT_LIST as i32) {
-                let sel = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                    lb,
-                    LB_GETCURSEL,
-                    None,
-                    None,
-                )
-                .0;
+            if let Ok(lb) = GetDlgItem(Some(h), ID_EXT_LIST as i32) {
+                let sel = SendMessageW(lb, LB_GETCURSEL, None, None).0;
                 if sel >= 0 && (sel as usize) < self.ext_filtered.len() {
                     let ext_name = self.ext_filtered[sel as usize].0.clone();
                     if PHPManager::toggle_extension(&ext_name) {
@@ -2743,14 +1317,8 @@ impl PiruWampApp {
 
     unsafe fn trigger_selected_repo_action(&mut self) {
         if let (Some(h), Some(kind)) = (self.hwnd_repo, self.repo_kind) {
-            if let Ok(lb) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(Some(h), ID_REPO_LIST as i32) {
-                let sel = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                    lb,
-                    LB_GETCURSEL,
-                    None,
-                    None,
-                )
-                .0;
+            if let Ok(lb) = GetDlgItem(Some(h), ID_REPO_LIST as i32) {
+                let sel = SendMessageW(lb, LB_GETCURSEL, None, None).0;
                 if sel >= 0 && (sel as usize) < self.repo_items.len() {
                     let (name, url, is_inst, is_act) = self.repo_items[sel as usize].clone();
                     if is_act {
@@ -2795,7 +1363,7 @@ impl PiruWampApp {
         }
     }
 
-    fn handle_command(&mut self, id: usize, notify_code: u16) {
+    pub(super) fn handle_command(&mut self, id: usize, notify_code: u16) {
         match id {
             ID_TAB_CONTROL => {
                 self.active_tab = MainTab::Control;
@@ -2821,26 +1389,14 @@ impl PiruWampApp {
                 }
             }
             ID_PROJ_OPEN => unsafe {
-                let idx = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                    self.combo_projects,
-                    CB_GETCURSEL,
-                    None,
-                    None,
-                )
-                .0;
+                let idx = SendMessageW(self.combo_projects, CB_GETCURSEL, None, None).0;
                 if idx >= 0 && (idx as usize) < self.projects.len() {
-                    let url = format!("http://{}.test", self.projects[idx as usize]);
-                    open_path_in_shell(&url);
+                    let host = format!("{}.test", self.projects[idx as usize]);
+                    open_path_in_shell(&Self::build_http_url(&host, ""));
                 }
             },
             ID_PROJ_CONFIG => unsafe {
-                let idx = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                    self.combo_projects,
-                    CB_GETCURSEL,
-                    None,
-                    None,
-                )
-                .0;
+                let idx = SendMessageW(self.combo_projects, CB_GETCURSEL, None, None).0;
                 if idx >= 0 && (idx as usize) < self.projects.len() {
                     let proj = self.projects[idx as usize].clone();
                     self.open_project_config_window(&proj);
@@ -2897,7 +1453,7 @@ impl PiruWampApp {
             ID_LOC_OPEN_ROOT | IDM_LOC_ROOT => {
                 open_path_in_shell(&config().wamp_root_str());
             }
-            ID_PROJ_HOSTS | IDM_LOC_HOSTS => {
+            ID_PROJ_HOSTS | IDM_LOC_HOSTS | ID_LOC_OPEN_HOSTS => {
                 self.open_hosts_file();
             }
             ID_PROJ_HOSTS_NPP | IDM_LOC_HOSTS_NPP => {
@@ -2948,9 +1504,63 @@ impl PiruWampApp {
                     let _ = InvalidateRect(Some(self.hwnd), None, false);
                 }
             }
-            ID_LOC_OPEN_HOSTS => {
-                self.open_hosts_file();
-            }
+            IDM_PORTS => self.open_ports_window(),
+            ID_PORTS_RESET => unsafe {
+                if let Some(h) = self.hwnd_ports {
+                    if let Ok(e_ap) = GetDlgItem(Some(h), ID_PORTS_APACHE as i32) {
+                        let _ = SetWindowTextW(e_ap, PCWSTR(to_wide("80").as_ptr()));
+                    }
+                    if let Ok(e_db) = GetDlgItem(Some(h), ID_PORTS_MARIADB as i32) {
+                        let _ = SetWindowTextW(e_db, PCWSTR(to_wide("3306").as_ptr()));
+                    }
+                }
+            },
+            ID_PORTS_SAVE => unsafe {
+                if let Some(h) = self.hwnd_ports {
+                    let ap_raw = Self::get_child_text(h, ID_PORTS_APACHE as i32);
+                    let db_raw = Self::get_child_text(h, ID_PORTS_MARIADB as i32);
+                    let Ok(ap_port) = ap_raw.trim().parse::<u16>().map(|p| p).and_then(|p| if p > 0 { Ok(p) } else { Err("".parse::<u16>().unwrap_err()) }) else {
+                        self.show_alert("Puerto invalido", "El puerto de Apache debe estar entre 1 y 65535.");
+                        return;
+                    };
+                    let Ok(db_port) = db_raw.trim().parse::<u16>().and_then(|p| if p > 0 { Ok(p) } else { Err("".parse::<u16>().unwrap_err()) }) else {
+                        self.show_alert("Puerto invalido", "El puerto de MariaDB debe estar entre 1 y 65535.");
+                        return;
+                    };
+                    if ap_port == db_port {
+                        self.show_alert("Puertos iguales", "Apache y MariaDB deben usar puertos distintos.");
+                        return;
+                    }
+
+                    config().set_apache_port(ap_port);
+                    config().set_mariadb_port(db_port);
+                    self.apache.update_configs();
+                    VHostManager::sync_sites_no_uac();
+                    self.mariadb.update_config();
+
+                    if self.apache_running.load(Ordering::SeqCst) {
+                        self.restart_apache_if_running();
+                    }
+                    if self.mariadb_running.load(Ordering::SeqCst) {
+                        self.mariadb.stop();
+                        self.mariadb.start();
+                    }
+                    self.refresh_service_flags();
+                    self.update_service_buttons();
+
+                    let _ = DestroyWindow(h);
+                    self.hwnd_ports = None;
+                    self.show_alert(
+                        "Puertos Actualizados",
+                        &format!("Puertos configurados:\nApache: {}\nMariaDB: {}", ap_port, db_port),
+                    );
+                }
+            },
+            ID_PORTS_CANCEL => unsafe {
+                if let Some(h) = self.hwnd_ports.take() {
+                    let _ = DestroyWindow(h);
+                }
+            },
             IDM_EXIT => self.quit_app(),
             IDM_PHP_INI => {
                 if let Some(ini) = config().php_ini() {
@@ -2959,6 +1569,9 @@ impl PiruWampApp {
             }
             IDM_PHP_EXT => self.open_extensions_window(),
             IDM_PHP_VERSIONS => self.open_repo_window(ComponentKind::Php),
+            IDM_PHP_TERMINAL => {
+                open_terminal_in_dir(&config().www_path(), config().php_path().as_deref());
+            }
             IDM_APACHE_CONF => {
                 if let Some(ap) = config().apache_path() {
                     self.open_with_selected_editor(&ap.join("conf").join("httpd.conf").to_string_lossy());
@@ -2974,6 +1587,25 @@ impl PiruWampApp {
                     self.show_alert(
                         "Apache mod_rewrite",
                         "No se pudo verificar mod_rewrite. Asegurate de tener Apache instalado.",
+                    );
+                }
+            }
+            IDM_APACHE_SSL => {
+                let ssl_dir = config().wamp_root.join("etc").join("ssl");
+                let _ = std::fs::remove_file(ssl_dir.join("piruwamp.crt"));
+                let _ = std::fs::remove_file(ssl_dir.join("piruwamp.key"));
+                if self.apache.ensure_ssl_certs() {
+                    self.apache.update_configs();
+                    VHostManager::sync_sites_no_uac();
+                    self.restart_apache_if_running();
+                    self.show_alert(
+                        "SSL (HTTPS) Habilitado",
+                        "Se genero el certificado SSL local para localhost y *.test.\nLos sitios ya responden por https://",
+                    );
+                } else {
+                    self.show_alert(
+                        "Error SSL",
+                        "No se pudo generar el certificado SSL. Verifica que Apache este instalado con openssl.exe.",
                     );
                 }
             }
@@ -3075,10 +1707,7 @@ impl PiruWampApp {
                         ID_PROJ_CFG_PRESET_WEB => "web",
                         _ => "",
                     };
-                    if let Ok(edit) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(
-                        Some(h),
-                        ID_PROJ_CFG_SUBPATH as i32,
-                    ) {
+                    if let Ok(edit) = GetDlgItem(Some(h), ID_PROJ_CFG_SUBPATH as i32) {
                         let w = to_wide(val);
                         let _ = SetWindowTextW(edit, PCWSTR(w.as_ptr()));
                     }
@@ -3140,6 +1769,135 @@ impl PiruWampApp {
                     let _ = DestroyWindow(h);
                 }
             },
+            ID_PROJ_CFG_OPEN_DIR => {
+                if let Some(ref proj) = self.proj_config_target {
+                    open_path_in_shell(&config().www_path().join(proj).to_string_lossy());
+                }
+            }
+            ID_PROJ_CFG_TERMINAL => {
+                if let Some(ref proj) = self.proj_config_target {
+                    let dir = config().www_path().join(proj);
+                    open_terminal_in_dir(&dir, config().php_path().as_deref());
+                }
+            }
+            ID_PROJ_CFG_VSCODE => {
+                if let Some(ref proj) = self.proj_config_target {
+                    let dir = config().www_path().join(proj);
+                    if let Err(e) = open_in_vscode(&dir) {
+                        self.show_alert("VS Code", &e);
+                    }
+                }
+            }
+            ID_PROJ_CFG_HTTPS => {
+                if let Some(ref proj) = self.proj_config_target {
+                    open_path_in_shell(&format!("https://{}.test", proj));
+                }
+            }
+            ID_PROJ_CFG_BACKUP_SQL => {
+                if let Some(proj) = self.proj_config_target.clone() {
+                    let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+                    let backups_dir = config().wamp_root.join("etc").join("backups");
+                    let dest = backups_dir.join(format!("{}_{}.sql", proj, ts));
+                    match self.mariadb.export_database(&proj, &dest) {
+                        Ok(_) => {
+                            self.refresh_service_flags();
+                            unsafe { self.update_service_buttons() };
+                            self.show_alert(
+                                "Backup SQL Creado",
+                                &format!("Base de datos '{}' exportada en:\n{}", proj, dest.display()),
+                            );
+                        }
+                        Err(e) => self.show_alert("Error en Backup SQL", &e),
+                    }
+                }
+            }
+            ID_PROJ_CFG_RESTORE_SQL => unsafe {
+                if let Some(proj) = self.proj_config_target.clone() {
+                    let mut buf = vec![0u16; 512];
+                    let filter = to_wide("Archivos SQL (*.sql)\0*.sql\0Todos (*.*)\0*.*\0\0");
+                    let mut ofn: OPENFILENAMEW = zeroed();
+                    ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+                    ofn.hwndOwner = self.hwnd_proj_config.unwrap_or(self.hwnd);
+                    ofn.lpstrFilter = PCWSTR(filter.as_ptr());
+                    ofn.lpstrFile = windows::core::PWSTR(buf.as_mut_ptr());
+                    ofn.nMaxFile = buf.len() as u32;
+                    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+                    self.in_modal = true;
+                    let picked = GetOpenFileNameW(&mut ofn).as_bool();
+                    self.in_modal = false;
+                    if picked {
+                        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                        let sql_path = PathBuf::from(String::from_utf16_lossy(&buf[..end]));
+                        match self.mariadb.import_database(&proj, &sql_path) {
+                            Ok(_) => {
+                                self.refresh_service_flags();
+                                self.update_service_buttons();
+                                self.show_alert(
+                                    "SQL Restaurado",
+                                    &format!("Archivo importado correctamente en la base de datos '{}'.", proj),
+                                );
+                            }
+                            Err(e) => self.show_alert("Error restaurando SQL", &e),
+                        }
+                    }
+                }
+            },
+            ID_PROJ_CFG_DELETE => unsafe {
+                if let Some(proj) = self.proj_config_target.clone() {
+                    self.in_modal = true;
+                    let confirm = MessageBoxW(
+                        Some(self.hwnd_proj_config.unwrap_or(self.hwnd)),
+                        PCWSTR(
+                            to_wide(&format!(
+                                "¿Seguro que deseas eliminar el proyecto '{}'?\nSe borrara la carpeta www/{} y su VirtualHost.",
+                                proj, proj
+                            ))
+                            .as_ptr(),
+                        ),
+                        PCWSTR(to_wide("Confirmar Eliminacion").as_ptr()),
+                        MB_YESNO | MB_ICONWARNING,
+                    );
+                    self.in_modal = false;
+                    if confirm == IDYES {
+                        self.in_modal = true;
+                        let drop_db = MessageBoxW(
+                            Some(self.hwnd_proj_config.unwrap_or(self.hwnd)),
+                            PCWSTR(
+                                to_wide(&format!(
+                                    "¿Deseas eliminar tambien la base de datos '{}' en MariaDB?",
+                                    proj
+                                ))
+                                .as_ptr(),
+                            ),
+                            PCWSTR(to_wide("Eliminar Base de Datos").as_ptr()),
+                            MB_YESNO | MB_ICONQUESTION,
+                        );
+                        self.in_modal = false;
+
+                        match VHostManager::delete_project(&proj) {
+                            Ok(_) => {
+                                if drop_db == IDYES {
+                                    let _ = self.mariadb.drop_database(&proj);
+                                }
+                                self.projects = VHostManager::list_projects();
+                                self.update_projects_ui();
+                                self.restart_apache_if_running();
+                                self.refresh_service_flags();
+                                self.update_service_buttons();
+                                if let Some(h) = self.hwnd_proj_config.take() {
+                                    self.proj_config_target = None;
+                                    let _ = DestroyWindow(h);
+                                }
+                                self.show_alert(
+                                    "Proyecto Eliminado",
+                                    &format!("El proyecto '{}' fue eliminado correctamente.", proj),
+                                );
+                            }
+                            Err(e) => self.show_alert("Error eliminando proyecto", &e),
+                        }
+                    }
+                }
+            },
             ID_EXT_FILTER if notify_code == 0x0300 => {
                 self.refresh_extensions_list();
             }
@@ -3175,7 +1933,7 @@ impl PiruWampApp {
                     live_monitor().start();
                 }
                 if let Some(h) = self.hwnd_insights {
-                    if let Ok(b) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(Some(h), ID_INS_TOGGLE as i32) {
+                    if let Ok(b) = GetDlgItem(Some(h), ID_INS_TOGGLE as i32) {
                         let txt = to_wide(if live_monitor().is_running() {
                             "Detener Monitor"
                         } else {
@@ -3187,17 +1945,11 @@ impl PiruWampApp {
             },
             ID_INS_LIST if notify_code == 1 => unsafe {
                 if let Some(h) = self.hwnd_insights {
-                    if let Ok(lb) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(Some(h), ID_INS_LIST as i32) {
-                        let sel = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                            lb,
-                            LB_GETCURSEL,
-                            None,
-                            None,
-                        )
-                        .0;
+                    if let Ok(lb) = GetDlgItem(Some(h), ID_INS_LIST as i32) {
+                        let sel = SendMessageW(lb, LB_GETCURSEL, None, None).0;
                         if sel >= 0 && (sel as usize) < self.insights_events.len() {
                             let evt = &self.insights_events[sel as usize];
-                            if let Ok(det) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(Some(h), ID_INS_DETAILS as i32) {
+                            if let Ok(det) = GetDlgItem(Some(h), ID_INS_DETAILS as i32) {
                                 let detail_text = if evt.subtitle.is_empty() {
                                     evt.details.clone()
                                 } else {
@@ -3213,10 +1965,7 @@ impl PiruWampApp {
             ID_REPO_REFRESH => {
                 if let (Some(h), Some(kind)) = (self.hwnd_repo, self.repo_kind) {
                     unsafe {
-                        if let Ok(btn) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(
-                            Some(h),
-                            ID_REPO_REFRESH as i32,
-                        ) {
+                        if let Ok(btn) = GetDlgItem(Some(h), ID_REPO_REFRESH as i32) {
                             let _ = SetWindowTextW(btn, PCWSTR(to_wide("Actualizando...").as_ptr()));
                             let _ = EnableWindow(btn, false);
                         }
@@ -3283,17 +2032,8 @@ impl PiruWampApp {
             ID_SETUP_INSTALL => unsafe {
                 if let Some(h) = self.hwnd_setup {
                     for (idx, opt) in self.setup_options.iter().enumerate() {
-                        if let Ok(cb) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(
-                            Some(h),
-                            (ID_SETUP_COMBO_BASE + idx) as i32,
-                        ) {
-                            let sel = windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                                cb,
-                                CB_GETCURSEL,
-                                None,
-                                None,
-                            )
-                            .0;
+                        if let Ok(cb) = GetDlgItem(Some(h), (ID_SETUP_COMBO_BASE + idx) as i32) {
+                            let sel = SendMessageW(cb, CB_GETCURSEL, None, None).0;
                             if sel >= 0 && (sel as usize) < opt.versions.len() {
                                 self.setup_selections
                                     .insert(opt.id.to_string(), opt.versions[sel as usize].clone());
@@ -3338,7 +2078,8 @@ impl PiruWampApp {
             _ if id >= IDM_PROJ_BASE && id < IDM_PROJ_BASE + 500 => {
                 let idx = id - IDM_PROJ_BASE;
                 if idx < self.projects.len() {
-                    open_path_in_shell(&format!("http://{}.test", self.projects[idx]));
+                    let host = format!("{}.test", self.projects[idx]);
+                    open_path_in_shell(&Self::build_http_url(&host, ""));
                 }
             }
             _ => {}
@@ -3409,7 +2150,7 @@ unsafe extern "system" fn main_wnd_proc(
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
-unsafe extern "system" fn sub_wnd_proc(
+pub(super) unsafe extern "system" fn sub_wnd_proc(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
@@ -3439,6 +2180,8 @@ unsafe extern "system" fn sub_wnd_proc(
                     app.proj_config_target = None;
                 } else if app.hwnd_about == Some(hwnd) {
                     app.hwnd_about = None;
+                } else if app.hwnd_ports == Some(hwnd) {
+                    app.hwnd_ports = None;
                 } else if app.hwnd_extensions == Some(hwnd) {
                     app.hwnd_extensions = None;
                 } else if app.hwnd_insights == Some(hwnd) {

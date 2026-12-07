@@ -63,9 +63,13 @@ impl ApacheService {
             return true;
         }
 
-        if is_port_in_use(80) {
+        let port = config().apache_port();
+        if is_port_in_use(port) {
             logger().log(
-                "Error: El puerto 80 ya esta en uso por otro programa. Deten ese servicio antes de iniciar Apache.",
+                &format!(
+                    "Error: El puerto {} ya esta en uso por otro programa. Deten ese servicio antes de iniciar Apache.",
+                    port
+                ),
                 self.name,
             );
             return false;
@@ -222,6 +226,87 @@ impl ApacheService {
         true
     }
 
+    pub fn ensure_ssl_certs(&self) -> bool {
+        let ssl_dir = config().wamp_root.join("etc").join("ssl");
+        let crt_path = ssl_dir.join("piruwamp.crt");
+        let key_path = ssl_dir.join("piruwamp.key");
+        if crt_path.exists() && key_path.exists() {
+            return true;
+        }
+
+        let apache_dir = match config().apache_path() {
+            Some(p) if p.exists() => p,
+            _ => return false,
+        };
+        let openssl_exe = apache_dir.join("bin").join("openssl.exe");
+        if !openssl_exe.exists() {
+            return false;
+        }
+
+        let _ = fs::create_dir_all(&ssl_dir);
+        let san_cnf = ssl_dir.join("openssl_san.cnf");
+        let cnf_content = "[req]\n\
+                           default_bits = 2048\n\
+                           prompt = no\n\
+                           default_md = sha256\n\
+                           x509_extensions = v3_req\n\
+                           distinguished_name = dn\n\n\
+                           [dn]\n\
+                           CN = localhost\n\n\
+                           [v3_req]\n\
+                           subjectAltName = @alt_names\n\n\
+                           [alt_names]\n\
+                           DNS.1 = localhost\n\
+                           DNS.2 = *.test\n\
+                           IP.1 = 127.0.0.1\n";
+        if fs::write(&san_cnf, cnf_content).is_err() {
+            return false;
+        }
+
+        let out = silent_command(&openssl_exe)
+            .args([
+                "req",
+                "-x509",
+                "-nodes",
+                "-days",
+                "825",
+                "-newkey",
+                "rsa:2048",
+                "-keyout",
+                &key_path.to_string_lossy(),
+                "-out",
+                &crt_path.to_string_lossy(),
+                "-config",
+                &san_cnf.to_string_lossy(),
+            ])
+            .output();
+        let _ = fs::remove_file(&san_cnf);
+
+        match out {
+            Ok(o) if o.status.success() && crt_path.exists() && key_path.exists() => {
+                logger().log("Certificado SSL local generado (localhost / *.test)", self.name);
+                true
+            }
+            _ => {
+                logger().log("No se pudo generar el certificado SSL local", self.name);
+                false
+            }
+        }
+    }
+
+    fn enable_module(content: &str, module_name: &str, module_so: &str) -> String {
+        let re_active = Regex::new(&format!(r"(?m)^\s*LoadModule\s+{}\s+", module_name)).unwrap();
+        if re_active.is_match(content) {
+            return content.to_string();
+        }
+        let re_commented =
+            Regex::new(&format!(r"(?m)^\s*#\s*(LoadModule\s+{}\s+.*)$", module_name)).unwrap();
+        if re_commented.is_match(content) {
+            return re_commented.replace_all(content, "$1").to_string();
+        }
+        format!("LoadModule {} modules/{}\n{}", module_name, module_so, content)
+    }
+
     pub fn update_httpd_conf(&self) {
         let apache_dir = match config().apache_path() {
             Some(p) if p.exists() => p,
@@ -301,12 +386,33 @@ impl ApacheService {
             content = content.replace("DirectoryIndex index.html", "DirectoryIndex index.php index.html");
         }
 
-        // 3.1 ServerName y HostnameLookups
+        // 3.1 Listen, ServerName y HostnameLookups
+        let ap_port = config().apache_port();
+        let re_listen = Regex::new(r"(?m)^\s*Listen\s+\d+\s*$").unwrap();
+        let mut replaced_http_listen = false;
+        content = re_listen
+            .replace_all(&content, |caps: &regex::Captures| {
+                let line = caps[0].trim();
+                if line == "Listen 443" {
+                    "Listen 443".to_string()
+                } else if !replaced_http_listen {
+                    replaced_http_listen = true;
+                    format!("Listen {}", ap_port)
+                } else {
+                    caps[0].to_string()
+                }
+            })
+            .to_string();
+        if !replaced_http_listen {
+            content.push_str(&format!("\nListen {}\n", ap_port));
+        }
+
         let re_servername = Regex::new(r"(?m)^ServerName .*").unwrap();
+        let sn_line = format!("ServerName localhost:{}", ap_port);
         if re_servername.is_match(&content) {
-            content = re_servername.replace_all(&content, "ServerName localhost:80").to_string();
+            content = re_servername.replace_all(&content, sn_line.as_str()).to_string();
         } else {
-            content.push_str("\nServerName localhost:80");
+            content.push_str(&format!("\n{}", sn_line));
         }
 
         if !content.contains("HostnameLookups Off") {
@@ -317,6 +423,23 @@ impl ApacheService {
         let (updated_content, rewrite_msg) = self.check_and_enable_mod_rewrite(&content);
         content = updated_content;
         logger().log(&rewrite_msg, self.name);
+
+        // 3.3 SSL (HTTPS local para *.test y localhost)
+        if self.ensure_ssl_certs() {
+            content = Self::enable_module(&content, "ssl_module", "mod_ssl.so");
+            content = Self::enable_module(&content, "socache_shmcb_module", "mod_socache_shmcb.so");
+            let re_listen_443 = Regex::new(r"(?m)^\s*Listen\s+443\b").unwrap();
+            if !re_listen_443.is_match(&content) {
+                let re_listen_80 = Regex::new(r"(?m)^(\s*Listen\s+80\b.*)$").unwrap();
+                if re_listen_80.is_match(&content) {
+                    content = re_listen_80
+                        .replace(&content, "$1\nListen 443")
+                        .to_string();
+                } else {
+                    content.push_str("\nListen 443\n");
+                }
+            }
+        }
 
         // Optimizaciones Windows
         if !content.contains("AcceptFilter http none") {

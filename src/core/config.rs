@@ -440,6 +440,32 @@ impl Config {
             .replace('\\', "/");
         self.set_value(&key, &clean);
     }
+
+    pub fn apache_port(&self) -> u16 {
+        self.get_value("apache_port")
+            .and_then(|v| v.trim().parse::<u16>().ok())
+            .filter(|&p| p > 0)
+            .unwrap_or(80)
+    }
+
+    pub fn set_apache_port(&self, port: u16) {
+        if port > 0 {
+            self.set_value("apache_port", &port.to_string());
+        }
+    }
+
+    pub fn mariadb_port(&self) -> u16 {
+        self.get_value("mariadb_port")
+            .and_then(|v| v.trim().parse::<u16>().ok())
+            .filter(|&p| p > 0)
+            .unwrap_or(3306)
+    }
+
+    pub fn set_mariadb_port(&self, port: u16) {
+        if port > 0 {
+            self.set_value("mariadb_port", &port.to_string());
+        }
+    }
 }
 
 static CONFIG: OnceLock<Config> = OnceLock::new();
