@@ -5,10 +5,10 @@ use windows::Win32::Foundation::{COLORREF, RECT};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreatePen, CreateSolidBrush,
     DeleteDC, DeleteObject, DrawTextW, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER,
-    Ellipse, EndPaint, FillRect, LineTo, MoveToEx, PAINTSTRUCT, PS_SOLID, RoundRect, SRCCOPY,
-    SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    EndPaint, FillRect, LineTo, MoveToEx, PAINTSTRUCT, PS_SOLID, RoundRect, SRCCOPY, SelectObject,
+    SetBkMode, SetTextColor, TRANSPARENT,
 };
-use windows::Win32::UI::WindowsAndMessaging::{DI_NORMAL, DrawIconEx, GetClientRect};
+use windows::Win32::UI::WindowsAndMessaging::{DI_NORMAL, DrawIconEx, GetClientRect, HICON};
 
 use crate::core::config::config;
 use crate::ui::app::PiruWampApp;
@@ -68,31 +68,22 @@ impl PiruWampApp {
         let db_ports = format!(":{}", config().mariadb_port());
         let mp_ports = format!(":{} / :{}", config().mailpit_smtp_port(), config().mailpit_ui_port());
 
-        let draw_svc_row = |y: i32, name: &str, ver: &str, ports: &str, on: bool| {
-            let dot_col = if on { SUCCESS_COLOR } else { MUTED_TEXT };
-            let b_dot = CreateSolidBrush(COLORREF(dot_col));
-            let p_dot = CreatePen(PS_SOLID, 1, COLORREF(dot_col));
-            let ob = SelectObject(hdc, b_dot.into());
-            let op = SelectObject(hdc, p_dot.into());
-            let _ = Ellipse(hdc, 24, y + 9, 34, y + 19);
-            SelectObject(hdc, ob);
-            SelectObject(hdc, op);
-            let _ = DeleteObject(b_dot.into());
-            let _ = DeleteObject(p_dot.into());
+        let draw_svc_row = |y: i32, icon: HICON, name: &str, ver: &str, ports: &str, on: bool| {
+            let _ = DrawIconEx(hdc, 22, y + 5, icon, 18, 18, 0, None, DI_NORMAL);
 
             let _ = SelectObject(hdc, self.fonts.heading.into());
             let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-            let mut r_n = RECT { left: 42, top: y + 3, right: 154, bottom: y + 25 };
+            let mut r_n = RECT { left: 48, top: y + 3, right: 152, bottom: y + 25 };
             let mut t_n = to_wide(name);
             DrawTextW(hdc, &mut t_n, &mut r_n, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
             let _ = SelectObject(hdc, self.fonts.body.into());
             let _ = SetTextColor(hdc, COLORREF(MUTED_TEXT));
-            let mut r_v = RECT { left: 160, top: y + 4, right: 324, bottom: y + 24 };
+            let mut r_v = RECT { left: 158, top: y + 4, right: 314, bottom: y + 24 };
             let mut t_v = to_wide(ver);
             DrawTextW(hdc, &mut t_v, &mut r_v, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
 
-            let mut r_p = RECT { left: 330, top: y + 4, right: 446, bottom: y + 24 };
+            let mut r_p = RECT { left: 320, top: y + 4, right: 432, bottom: y + 24 };
             let mut t_p = to_wide(ports);
             DrawTextW(hdc, &mut t_p, &mut r_p, DT_LEFT | DT_SINGLELINE);
 
@@ -100,20 +91,41 @@ impl PiruWampApp {
             let badge_fg = if on { SUCCESS_COLOR } else { MUTED_TEXT };
             let b_badge = CreateSolidBrush(COLORREF(badge_bg));
             let ob2 = SelectObject(hdc, b_badge.into());
-            let _ = RoundRect(hdc, 454, y + 3, 526, y + 25, 10, 10);
+            let _ = RoundRect(hdc, 438, y + 3, 510, y + 25, 10, 10);
             SelectObject(hdc, ob2);
             let _ = DeleteObject(b_badge.into());
 
             let _ = SelectObject(hdc, self.fonts.small.into());
             let _ = SetTextColor(hdc, COLORREF(badge_fg));
-            let mut r_b = RECT { left: 464, top: y + 5, right: 522, bottom: y + 23 };
+            let mut r_b = RECT { left: 448, top: y + 5, right: 506, bottom: y + 23 };
             let mut t_b = to_wide(if on { "Activo" } else { "Detenido" });
             DrawTextW(hdc, &mut t_b, &mut r_b, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
         };
 
-        draw_svc_row(88, "Apache", &ap_ver, &ap_ports, ap_on);
-        draw_svc_row(128, "MariaDB", &db_ver, &db_ports, db_on);
-        draw_svc_row(168, "Mailpit", &mp_ver, &mp_ports, mp_on);
+        draw_svc_row(
+            88,
+            if ap_on { self.icons.ico_server_on } else { self.icons.ico_server_off },
+            "Apache",
+            &ap_ver,
+            &ap_ports,
+            ap_on,
+        );
+        draw_svc_row(
+            128,
+            if db_on { self.icons.ico_db_on } else { self.icons.ico_db_off },
+            "MariaDB",
+            &db_ver,
+            &db_ports,
+            db_on,
+        );
+        draw_svc_row(
+            168,
+            if mp_on { self.icons.ico_mail_on } else { self.icons.ico_mail_off },
+            "Mailpit",
+            &mp_ver,
+            &mp_ports,
+            mp_on,
+        );
 
         // Separator above projects/console
         let _ = MoveToEx(hdc, 20, 210, None);

@@ -20,22 +20,21 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL,
-    CB_RESETCONTENT, CB_SETCURSEL, CheckMenuItem, CreateMenu, CreatePopupMenu, CreateWindowExW,
-    DefWindowProcW, DeleteMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetDlgItem,
-    GetMenuItemCount, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowTextLengthW,
-    HICON, HMENU, ICON_BIG, ICON_SMALL, IDC_ARROW, IDI_APPLICATION, IDYES, IMAGE_ICON, IsIconic,
-    LB_GETCURSEL, LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadCursorW, LoadIconW, LoadImageW,
-    MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO, MF_BYPOSITION,
-    MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MessageBoxW, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SM_CXICON, SM_CXSCREEN, SM_CXSMICON, SM_CYICON,
-    SM_CYSCREEN, SM_CYSMICON, SW_HIDE, SW_RESTORE, SW_SHOW, SendMessageW, SetForegroundWindow,
-    SetMenu, SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_ERASEBKGND, WM_PAINT, WM_SETFONT, WM_SETICON, WM_TIMER, WNDCLASSEXW, WS_CAPTION,
-    WS_CHILD,
-    WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
-    WS_VISIBLE, WS_VSCROLL,
+    AppendMenuW, BS_DEFPUSHBUTTON, BS_ICON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING,
+    CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CheckMenuItem, CreateMenu, CreatePopupMenu,
+    CreateWindowExW, DefWindowProcW, DeleteMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
+    GetDlgItem, GetMenuItemCount, GetMessageW, GetSystemMetrics, GetWindowLongPtrW,
+    GetWindowTextLengthW, HICON, HMENU, ICON_BIG, ICON_SMALL, IDC_ARROW, IDI_APPLICATION, IDYES,
+    IMAGE_ICON, IsIconic, LB_GETCURSEL, LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadCursorW, LoadIconW,
+    LoadImageW, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO,
+    MF_BYPOSITION, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MessageBoxW,
+    PostMessageW, PostQuitMessage, RegisterClassExW, SM_CXICON, SM_CXSCREEN, SM_CXSMICON,
+    SM_CYICON, SM_CYSCREEN, SM_CYSMICON, SW_HIDE, SW_RESTORE, SW_SHOW, SendMessageW,
+    SetForegroundWindow, SetMenu, SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
+    TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_PAINT, WM_SETFONT, WM_SETICON, WM_TIMER,
+    WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_MINIMIZEBOX,
+    WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::PCWSTR;
 
@@ -52,6 +51,7 @@ use crate::managers::vhost::VHostManager;
 use crate::services::apache::ApacheService;
 use crate::services::mailpit::MailpitService;
 use crate::services::mariadb::MariaDBService;
+use crate::ui::icons::UiIcons;
 use crate::ui::ids::*;
 use crate::ui::theme::{
     BG_COLOR, PANEL_COLOR, TEXT_COLOR, UiFonts, apply_win11_window_style, to_wide,
@@ -61,6 +61,7 @@ use crate::ui::tray_icon::{TrayCommand, TrayIconManager, WM_TRAY_WAKE};
 pub struct PiruWampApp {
     pub(super) hwnd: HWND,
     pub(super) fonts: UiFonts,
+    pub(super) icons: UiIcons,
     pub(super) hicon_big: HICON,
     pub(super) hicon_small: HICON,
     pub(super) in_modal: bool,
@@ -366,6 +367,7 @@ impl PiruWampApp {
         let mut app = Self {
             hwnd,
             fonts: UiFonts::new(),
+            icons: UiIcons::new(),
             hicon_big,
             hicon_small,
             in_modal: false,
@@ -758,18 +760,54 @@ impl PiruWampApp {
         ctrl
     }
 
+    unsafe fn create_icon_btn(
+        &self,
+        hinstance: HINSTANCE,
+        id: usize,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        hicon: HICON,
+    ) -> HWND {
+        let cls = to_wide("BUTTON");
+        let ctrl = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            PCWSTR(cls.as_ptr()),
+            PCWSTR::null(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE((BS_PUSHBUTTON | BS_ICON) as u32),
+            x,
+            y,
+            w,
+            h,
+            Some(self.hwnd),
+            Some(HMENU(id as _)),
+            Some(hinstance),
+            None,
+        )
+        .unwrap_or_default();
+        UiIcons::set_button_icon_only(ctrl, hicon);
+        ctrl
+    }
+
     unsafe fn build_controls(&mut self, hinstance: HINSTANCE) {
-        // Header: right-side h / ? / settings icon buttons
-        self.btn_hosts = self.create_btn(hinstance, "h", ID_PROJ_HOSTS, 616, 20, 32, 28, false);
-        self.btn_about = self.create_btn(hinstance, "?", IDM_ABOUT, 654, 20, 32, 28, false);
-        self.btn_settings = self.create_btn(hinstance, "⚙", ID_BTN_SETTINGS, 692, 20, 32, 28, false);
+        // Header: right-side hosts / help / settings icon buttons
+        self.btn_hosts = self.create_icon_btn(hinstance, ID_PROJ_HOSTS, 610, 18, 34, 30, self.icons.ico_hosts);
+        self.btn_about = self.create_icon_btn(hinstance, IDM_ABOUT, 650, 18, 34, 30, self.icons.ico_help);
+        self.btn_settings = self.create_icon_btn(hinstance, ID_BTN_SETTINGS, 690, 18, 34, 30, self.icons.ico_settings);
 
         // Service rows (Apache y=88, MariaDB y=128, Mailpit y=168)
-        self.btn_apache_toggle = self.create_btn(hinstance, "Iniciar", ID_APACHE_TOGGLE, 542, 88, 88, 28, false);
-        self.btn_apache_restart = self.create_btn(hinstance, "Reiniciar", ID_APACHE_RESTART, 636, 88, 88, 28, false);
-        self.btn_mariadb_toggle = self.create_btn(hinstance, "Iniciar", ID_MARIADB_TOGGLE, 542, 128, 182, 28, false);
-        self.btn_mailpit_toggle = self.create_btn(hinstance, "Iniciar", ID_MAILPIT_TOGGLE_BTN, 542, 168, 88, 28, false);
-        self.btn_mailpit_web = self.create_btn(hinstance, "Web", ID_MAILPIT_WEB_BTN, 636, 168, 88, 28, false);
+        self.btn_apache_toggle = self.create_btn(hinstance, "Iniciar", ID_APACHE_TOGGLE, 522, 88, 98, 28, false);
+        self.btn_apache_restart = self.create_btn(hinstance, "Reiniciar", ID_APACHE_RESTART, 626, 88, 98, 28, false);
+        self.btn_mariadb_toggle = self.create_btn(hinstance, "Iniciar", ID_MARIADB_TOGGLE, 522, 128, 202, 28, false);
+        self.btn_mailpit_toggle = self.create_btn(hinstance, "Iniciar", ID_MAILPIT_TOGGLE_BTN, 522, 168, 98, 28, false);
+        self.btn_mailpit_web = self.create_btn(hinstance, "Web", ID_MAILPIT_WEB_BTN, 626, 168, 98, 28, false);
+
+        UiIcons::set_button_imagelist(self.btn_apache_toggle, self.icons.iml_play);
+        UiIcons::set_button_imagelist(self.btn_apache_restart, self.icons.iml_restart);
+        UiIcons::set_button_imagelist(self.btn_mariadb_toggle, self.icons.iml_play);
+        UiIcons::set_button_imagelist(self.btn_mailpit_toggle, self.icons.iml_play);
+        UiIcons::set_button_imagelist(self.btn_mailpit_web, self.icons.iml_mail);
 
         // Projects row (y=224)
         let combo_cls = to_wide("COMBOBOX");
@@ -780,7 +818,7 @@ impl PiruWampApp {
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(CBS_DROPDOWNLIST as u32) | WS_VSCROLL,
             108,
             224,
-            342,
+            318,
             200,
             Some(self.hwnd),
             Some(HMENU(ID_PROJ_COMBO as _)),
@@ -794,9 +832,13 @@ impl PiruWampApp {
             WPARAM(self.fonts.body.0 as usize),
             LPARAM(1),
         );
-        self.btn_proj_open = self.create_btn(hinstance, "Abrir", ID_PROJ_OPEN, 458, 224, 82, 28, false);
-        self.btn_proj_config = self.create_btn(hinstance, "Configurar", ID_PROJ_CONFIG, 546, 224, 90, 28, false);
-        self.btn_qa_create = self.create_btn(hinstance, "+ Nuevo", ID_QA_CREATE_PROJ, 642, 224, 82, 28, false);
+        self.btn_proj_open = self.create_btn(hinstance, "Abrir", ID_PROJ_OPEN, 434, 224, 88, 28, false);
+        self.btn_proj_config = self.create_btn(hinstance, "Configurar", ID_PROJ_CONFIG, 528, 224, 102, 28, false);
+        self.btn_qa_create = self.create_btn(hinstance, "Nuevo", ID_QA_CREATE_PROJ, 636, 224, 88, 28, false);
+
+        UiIcons::set_button_imagelist(self.btn_proj_open, self.icons.iml_open);
+        UiIcons::set_button_imagelist(self.btn_proj_config, self.icons.iml_sliders);
+        UiIcons::set_button_imagelist(self.btn_qa_create, self.icons.iml_plus);
 
         // Console log (y=262..378)
         let edit_cls = to_wide("EDIT");
@@ -828,6 +870,12 @@ impl PiruWampApp {
         self.btn_qa_pma = self.create_btn(hinstance, "Base de Datos", ID_QA_PHPMYADMIN, 304, 408, 134, 36, false);
         self.btn_qa_terminal = self.create_btn(hinstance, "Terminal", ID_QA_TERMINAL, 446, 408, 134, 36, false);
         self.btn_qa_root = self.create_btn(hinstance, "Root", ID_QA_ROOT, 588, 408, 134, 36, false);
+
+        UiIcons::set_button_imagelist(self.btn_qa_both, self.icons.iml_play);
+        UiIcons::set_button_imagelist(self.btn_qa_localhost, self.icons.iml_globe);
+        UiIcons::set_button_imagelist(self.btn_qa_pma, self.icons.iml_database);
+        UiIcons::set_button_imagelist(self.btn_qa_terminal, self.icons.iml_terminal);
+        UiIcons::set_button_imagelist(self.btn_qa_root, self.icons.iml_folder);
     }
 
     pub(super) unsafe fn update_window_title(&self) {
@@ -846,13 +894,25 @@ impl PiruWampApp {
 
         let ap_txt = to_wide(if ap_on { "Detener" } else { "Iniciar" });
         let _ = SetWindowTextW(self.btn_apache_toggle, PCWSTR(ap_txt.as_ptr()));
+        UiIcons::set_button_imagelist(
+            self.btn_apache_toggle,
+            if ap_on { self.icons.iml_stop } else { self.icons.iml_play },
+        );
         let _ = EnableWindow(self.btn_apache_restart, ap_on);
 
         let db_txt = to_wide(if db_on { "Detener" } else { "Iniciar" });
         let _ = SetWindowTextW(self.btn_mariadb_toggle, PCWSTR(db_txt.as_ptr()));
+        UiIcons::set_button_imagelist(
+            self.btn_mariadb_toggle,
+            if db_on { self.icons.iml_stop } else { self.icons.iml_play },
+        );
 
         let mp_txt = to_wide(if mp_on { "Detener" } else { "Iniciar" });
         let _ = SetWindowTextW(self.btn_mailpit_toggle, PCWSTR(mp_txt.as_ptr()));
+        UiIcons::set_button_imagelist(
+            self.btn_mailpit_toggle,
+            if mp_on { self.icons.iml_stop } else { self.icons.iml_play },
+        );
         let _ = EnableWindow(self.btn_mailpit_web, config().mailpit_exe().is_some());
         CheckMenuItem(
             self.mailpit_menu,
@@ -860,12 +920,17 @@ impl PiruWampApp {
             if mp_on { MF_CHECKED.0 } else { MF_UNCHECKED.0 },
         );
 
-        let both_txt = to_wide(if ap_on && db_on {
+        let both_on = ap_on && db_on;
+        let both_txt = to_wide(if both_on {
             "Detener Todo"
         } else {
             "Iniciar Todo"
         });
         let _ = SetWindowTextW(self.btn_qa_both, PCWSTR(both_txt.as_ptr()));
+        UiIcons::set_button_imagelist(
+            self.btn_qa_both,
+            if both_on { self.icons.iml_stop } else { self.icons.iml_play },
+        );
 
         let _ = InvalidateRect(Some(self.hwnd), None, false);
     }
