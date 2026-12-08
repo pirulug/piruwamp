@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PiruWamp — Entorno WAMP nativo, portátil y multi-versión para Windows</title>
+  <meta name="description" content="PiruWamp es un entorno de desarrollo web local (Apache, MariaDB, PHP, phpMyAdmin y Mailpit) escrito en Rust con interfaz nativa Win32 para Windows 10 y 11." />
+  <link rel="icon" href="assets/icon.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/icon.ico" alt="PiruWamp" />
+        <span>PiruWamp</span>
+        <span class="brand-badge">Rust + Win32</span>
+      </a>
+
+      <nav id="nav-links" class="nav-links">
+        <a href="#caracteristicas">Características</a>
+        <a href="#inicio-rapido">Inicio rápido</a>
+        <a href="docs.html">Documentación</a>
+        <a href="https://github.com/pirulug/piruwamp-rust" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Cambiar tema">☾</button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/pirulug/piruwamp-rust/releases" target="_blank" rel="noopener">Descargar</a>
+        <button id="mobile-toggle" class="icon-btn mobile-toggle" type="button" aria-label="Abrir menú">☰</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="hero-pill">
+          <span class="dot"></span>
+          <span>Windows 10 / 11 • Nativo en Rust • Sin Electron</span>
+        </div>
+
+        <h1>Tu entorno WAMP <span>rápido, portátil</span> y multi-versión en Windows</h1>
+
+        <p>
+          Gestiona <strong>Apache</strong>, <strong>MariaDB</strong>, <strong>PHP</strong>,
+          <strong>phpMyAdmin</strong> y <strong>Mailpit</strong> desde una interfaz nativa Win32
+          ultraligera, con dominios automáticos <code>*.test</code>, HTTPS local y cambio de versiones en segundos.
+        </p>
+
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="https://github.com/pirulug/piruwamp-rust/releases" target="_blank" rel="noopener">
+            Descargar para Windows
+          </a>
+          <a class="btn btn-secondary" href="docs.html">
+            Leer Documentación
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/pirulug/piruwamp-rust" target="_blank" rel="noopener">
+            Ver en GitHub
+          </a>
+        </div>
+
+        <div class="screenshot-wrap">
+          <img src="assets/screenshot.png" alt="Captura de pantalla de PiruWamp ejecutándose en Windows 11" />
+        </div>
+      </div>
+    </section>
+
+    <section class="highlights">
+      <div class="container">
+        <div class="highlights-grid">
+          <div class="stat-card">
+            <strong>100% Nativo Win32</strong>
+            <span>Escrito en Rust con <code>windows-rs</code>. Arranque instantáneo y consumo mínimo de RAM.</span>
+          </div>
+          <div class="stat-card">
+            <strong>Multi-versión oficial</strong>
+            <span>Descarga y alterna versiones de PHP, Apache, MariaDB, phpMyAdmin y Mailpit.</span>
+          </div>
+          <div class="stat-card">
+            <strong>HTTPS *.test local</strong>
+            <span>Virtual Hosts automáticos con certificados SSL autofirmados y <code>DocumentRoot</code> por proyecto.</span>
+          </div>
+          <div class="stat-card">
+            <strong>Portátil y limpio</strong>
+            <span>Sin instaladores invasivos ni UAC al abrir; solo eleva permisos cuando actualiza <code>hosts</code>.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="caracteristicas" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>Todo lo que necesitas para desarrollar en PHP y Laravel</h2>
+          <p>Pensado para ser cómodo como Laragon, pero construido desde cero en Rust para máxima velocidad y control.</p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card">
+            <div class="feature-icon">⚡</div>
+            <h3>Control de Servicios</h3>
+            <p>
+              Inicia, detiene o reinicia Apache, MariaDB y Mailpit individualmente o con un solo clic en
+              <strong>Iniciar Todo</strong>. Detecta conflictos de puertos y limpia procesos huérfanos al arrancar.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">📦</div>
+            <h3>Gestor de Versiones Oficial</h3>
+            <p>
+              Descarga binarios directamente desde <code>php.net</code>, Apache Lounge, MariaDB REST API,
+              phpMyAdmin (con tema Pirulug) y GitHub Releases de Mailpit. Carga instantánea desde caché local.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">🌐</div>
+            <h3>Proyectos y Virtual Hosts</h3>
+            <p>
+              Crea proyectos con dominio <code>nombre.test</code> y base de datos automática en MariaDB.
+              Configura <code>DocumentRoot</code> (<code>public/</code>, <code>web/</code>), respaldos SQL, VS Code y Terminal con PHP en el PATH.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">🔒</div>
+            <h3>HTTPS Local (SSL)</h3>
+            <p>
+              Genera certificados SSL autofirmados con <code>openssl.exe</code> y activa <code>mod_ssl</code>
+              para probar <code>https://localhost</code> y <code>https://*.test</code> sin configuraciones manuales.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">✉</div>
+            <h3>Mailpit integrado (Mail Catcher)</h3>
+            <p>
+              Captura correos salientes localmente en SMTP <code>127.0.0.1:1025</code> y revísalos en la
+              bandeja web <code>127.0.0.1:8025</code>. Configura automáticamente <code>php.ini</code>.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">⚙</div>
+            <h3>Preferencias e Insights</h3>
+            <p>
+              Personaliza puertos (Apache, MariaDB, Mailpit), carpeta <code>www</code>, inicio automático,
+              editor (Notepad / Notepad++) e inspecciona peticiones HTTP y <code>dd/dump</code> en vivo.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="inicio-rapido" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>En marcha en 3 pasos</h2>
+          <p>Desde cero hasta tu primer proyecto <code>miweb.test</code> en menos de un minuto.</p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <span class="step-num">1</span>
+            <h3>Descarga o compila</h3>
+            <p>
+              Baja el ejecutable desde <a href="https://github.com/pirulug/piruwamp-rust/releases" target="_blank" rel="noopener">GitHub Releases</a>
+              y colócalo en una carpeta portable (por ejemplo <code>D:\PiruWamp</code>), o compílalo con <code>cargo build --release</code>.
+            </p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">2</span>
+            <h3>Asistente de instalación</h3>
+            <p>
+              Al abrir por primera vez, elige tus versiones de PHP, Apache, MariaDB y phpMyAdmin.
+              PiruWamp las descargará y configurará automáticamente.
+            </p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">3</span>
+            <h3>Inicia y desarrolla</h3>
+            <p>
+              Pulsa <strong>Iniciar Todo</strong>, crea un sitio desde <strong>+ Nuevo</strong> y ábrelo
+              directamente en <code>http://miweb.test</code> o <code>https://miweb.test</code>.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="cta-banner">
+          <h2>¿Listo para acelerar tu entorno local en Windows?</h2>
+          <p>Consulta la documentación completa para conocer cada menú, atajo, configuración de puertos y flujo de trabajo con Laravel o PHP puro.</p>
+          <div class="hero-cta" style="margin-bottom: 0;">
+            <a class="btn btn-white" href="docs.html">Explorar Documentación</a>
+            <a class="btn btn-outline-white" href="https://github.com/pirulug/piruwamp-rust" target="_blank" rel="noopener">Repositorio en GitHub</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>© Pirulug • PiruWamp (Rust Edition) • Licencia MIT</div>
+      <div class="footer-links">
+        <a href="docs.html">Documentación</a>
+        <a href="https://github.com/pirulug/piruwamp-rust/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/pirulug/piruwamp-rust/issues" target="_blank" rel="noopener">Issues</a>
+        <a href="https://github.com/pirulug/piruwamp-rust/blob/main/LICENSE" target="_blank" rel="noopener">Licencia MIT</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

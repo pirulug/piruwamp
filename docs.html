@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Documentación — PiruWamp</title>
+  <meta name="description" content="Documentación oficial de PiruWamp (Rust Edition): instalación, servicios, Virtual Hosts, HTTPS local, PHP, Mailpit, Preferencias e Insights." />
+  <link rel="icon" href="assets/icon.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/icon.ico" alt="PiruWamp" />
+        <span>PiruWamp</span>
+        <span class="brand-badge">Docs</span>
+      </a>
+
+      <nav id="nav-links" class="nav-links">
+        <a href="index.html">Inicio</a>
+        <a href="docs.html" class="active">Documentación</a>
+        <a href="https://github.com/pirulug/piruwamp-rust/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/pirulug/piruwamp-rust" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Cambiar tema">☾</button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/pirulug/piruwamp-rust/releases" target="_blank" rel="noopener">Descargar</a>
+        <button id="mobile-toggle" class="icon-btn mobile-toggle" type="button" aria-label="Abrir menú">☰</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="docs-layout">
+      <aside class="docs-sidebar">
+        <input id="docs-search" class="docs-search" type="search" placeholder="Filtrar secciones..." aria-label="Filtrar secciones" />
+
+        <div class="sidebar-group">
+          <div class="sidebar-title">Primeros pasos</div>
+          <ul class="sidebar-nav">
+            <li><a href="#introduccion" class="active">Introducción y Requisitos</a></li>
+            <li><a href="#instalacion">Instalación y Compilación</a></li>
+            <li><a href="#estructura">Estructura de Carpetas</a></li>
+          </ul>
+        </div>
+
+        <div class="sidebar-group">
+          <div class="sidebar-title">Guía de uso</div>
+          <ul class="sidebar-nav">
+            <li><a href="#servicios">Servicios y Versiones</a></li>
+            <li><a href="#proyectos">Proyectos, Virtual Hosts y SSL</a></li>
+            <li><a href="#php">PHP y Extensiones</a></li>
+            <li><a href="#mailpit">Mailpit (Mail Catcher)</a></li>
+            <li><a href="#preferencias">Preferencias y Puertos</a></li>
+            <li><a href="#insights">Insights (Monitor en Vivo)</a></li>
+          </ul>
+        </div>
+
+        <div class="sidebar-group">
+          <div class="sidebar-title">Referencia</div>
+          <ul class="sidebar-nav">
+            <li><a href="#arquitectura">Arquitectura del Código</a></li>
+            <li><a href="#faq">Solución de Problemas</a></li>
+          </ul>
+        </div>
+      </aside>
+
+      <article class="docs-content">
+        <section id="introduccion">
+          <h1>Documentación de PiruWamp</h1>
+          <p>
+            <strong>PiruWamp (Rust Edition)</strong> es un entorno de desarrollo web local modular y portátil para
+            Windows (Apache, MariaDB, PHP, phpMyAdmin y Mailpit), escrito íntegramente en Rust con interfaz nativa
+            <strong>Win32 (<code>windows-rs</code>)</strong>.
+          </p>
+
+          <h3>Requisitos</h3>
+          <ul>
+            <li><strong>Sistema operativo</strong>: Windows 10 o Windows 11 (x64).</li>
+            <li><strong>Permisos</strong>: PiruWamp se ejecuta siempre como usuario normal (<code>asInvoker</code>). Solo solicita elevación UAC bajo demanda (<code>--sync-hosts</code>) cuando es necesario actualizar <code>C:\Windows\System32\drivers\etc\hosts</code>.</li>
+            <li><strong>Para compilar desde fuente</strong>: Rust toolchain estable (<code>cargo</code>) con target MSVC.</li>
+          </ul>
+        </section>
+
+        <section id="instalacion">
+          <h2>Instalación y Compilación</h2>
+
+          <h3>Opción 1: Ejecutable portátil (Recomendado)</h3>
+          <p>
+            Descarga el binario desde
+            <a href="https://github.com/pirulug/piruwamp-rust/releases" target="_blank" rel="noopener">GitHub Releases</a>,
+            colócalo en una carpeta sin espacios (por ejemplo <code>D:\PiruWamp</code>) y ejecútalo.
+            Al iniciar por primera vez se abrirá el asistente para descargar PHP, Apache, MariaDB y phpMyAdmin.
+          </p>
+
+          <h3>Opción 2: Compilar desde el código fuente</h3>
+          <pre><code>git clone https://github.com/pirulug/piruwamp-rust.git
+cd piruwamp-rust
+
+# Ejecutar pruebas unitarias
+cargo test
+
+# Ejecutar en desarrollo
+cargo run
+
+# Compilar binario optimizado de producción
+cargo build --release</code></pre>
+        </section>
+
+        <section id="estructura">
+          <h2>Estructura de Carpetas</h2>
+          <p>PiruWamp mantiene todo contenido dentro de su carpeta raíz para ser 100% portable:</p>
+          <table class="docs-table">
+            <thead>
+              <tr>
+                <th>Carpeta</th>
+                <th>Descripción</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>bin/</code></td>
+                <td>Versiones instaladas de <code>apache</code>, <code>php</code>, <code>mariadb</code>, <code>phpmyadmin</code> y <code>mailpit</code>.</td>
+              </tr>
+              <tr>
+                <td><code>etc/</code></td>
+                <td>Archivo <code>config.conf</code>, caché de repositorios (<code>*.conf</code>), certificados SSL (<code>etc/ssl/</code>) y configuraciones de Apache/MariaDB.</td>
+              </tr>
+              <tr>
+                <td><code>www/</code></td>
+                <td>Directorio raíz de tus proyectos web locales (personalizable desde <strong>Preferencias</strong>).</td>
+              </tr>
+              <tr>
+                <td><code>data/</code></td>
+                <td>Almacenamiento persistente de las bases de datos de MariaDB.</td>
+              </tr>
+              <tr>
+                <td><code>tmp/</code></td>
+                <td>Archivos temporales, sesiones PHP, <code>php_errors.log</code> y base de datos local de Mailpit.</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="servicios">
+          <h2>Servicios y Gestor de Versiones</h2>
+          <p>
+            Desde la pantalla principal puedes controlar <strong>Apache</strong>, <strong>MariaDB</strong> y
+            <strong>Mailpit</strong> de forma independiente o iniciar/detener Apache y MariaDB juntos mediante
+            <strong>Iniciar Todo</strong>.
+          </p>
+          <ul>
+            <li><strong>Carga instantánea</strong>: El gestor de versiones lee la lista guardada en <code>etc/*.conf</code> de inmediato y solo consulta internet cuando pulsas <strong>Actualizar lista</strong>.</li>
+            <li><strong>Fuentes oficiales</strong>:
+              <ul>
+                <li><strong>PHP</strong>: API oficial <code>php.net/releases/index.php?json</code> y binarios Thread-Safe x64.</li>
+                <li><strong>Apache</strong>: Binarios Win64 desde Apache Lounge.</li>
+                <li><strong>MariaDB</strong>: REST API oficial agrupada por versión mayor.</li>
+                <li><strong>phpMyAdmin</strong>: API oficial con auto-login local y tema <strong>Pirulug</strong>.</li>
+                <li><strong>Mailpit</strong>: Releases oficiales de <code>axllent/mailpit</code> en GitHub.</li>
+              </ul>
+            </li>
+            <li><strong>Protección al arrancar</strong>: Al abrir la aplicación, detecta y limpia procesos huérfanos (<code>httpd.exe</code>, <code>mysqld.exe</code>, <code>mailpit.exe</code>) antes de iniciar.</li>
+          </ul>
+        </section>
+
+        <section id="proyectos">
+          <h2>Proyectos, Virtual Hosts y HTTPS Local</h2>
+          <p>
+            Cada subcarpeta dentro de <code>www/</code> se registra automáticamente como un dominio local
+            <code>&lt;proyecto&gt;.test</code>.
+          </p>
+          <ul>
+            <li><strong>Crear proyecto (+ Nuevo)</strong>: Crea la carpeta en <code>www/</code>, genera una plantilla inicial <code>index.php</code>, sincroniza el Virtual Host y crea automáticamente una base de datos con el mismo nombre en MariaDB.</li>
+            <li><strong>Configurar proyecto</strong>: Permite definir una subcarpeta como <code>DocumentRoot</code> (por ejemplo <code>public</code> para Laravel o <code>web</code> para Symfony), abrir la carpeta, lanzar Terminal con el PHP activo en el <code>PATH</code>, abrir en VS Code, realizar <strong>Backup / Restore SQL</strong> o eliminar el proyecto.</li>
+            <li><strong>HTTPS Local (SSL)</strong>: Desde <strong>Apache → Habilitar / Regenerar SSL (HTTPS)</strong> (o desde <strong>Preferencias → Servicios &amp; Puertos</strong>) se genera un certificado SSL autofirmado válido para <code>localhost</code> y <code>*.test</code> en el puerto <code>443</code>.</li>
+          </ul>
+          <div class="callout tip">
+            <strong>Acceso rápido a Hosts:</strong> Usa el botón de documento rojo en la esquina superior derecha para abrir <code>drivers/etc/hosts</code> con tu editor configurado (Notepad o Notepad++).
+          </div>
+        </section>
+
+        <section id="php">
+          <h2>PHP y Extensiones</h2>
+          <ul>
+            <li><strong>Extensiones</strong>: En <strong>PHP → Administrar Extensiones</strong> puedes buscar con filtro en tiempo real y activar/desactivar extensiones con doble clic.</li>
+            <li><strong>Límites y rendimiento</strong>: Desde el gestor de versiones de PHP puedes ajustar <code>upload_max_filesize</code>, <code>memory_limit</code> e instalar <strong>PECL Imagick</strong> automáticamente.</li>
+            <li><strong>OPcache y logs</strong>: OPcache se desactiva automáticamente para desarrollo local y los errores se escriben en <code>tmp/php_errors.log</code> (accesible desde <strong>PHP → Ver php_errors.log</strong>).</li>
+          </ul>
+        </section>
+
+        <section id="mailpit">
+          <h2>Mailpit (Mail Catcher integrado)</h2>
+          <p>
+            Mailpit captura cualquier correo enviado desde PHP o Laravel sin necesidad de servidores SMTP externos.
+          </p>
+          <ul>
+            <li><strong>SMTP local</strong>: <code>127.0.0.1:1025</code> (configurable en <strong>Preferencias</strong>).</li>
+            <li><strong>Bandeja Web</strong>: <code>http://127.0.0.1:8025</code> (botón <strong>Web</strong> en la fila de Mailpit).</li>
+            <li><strong>Auto-configuración</strong>: Al iniciar Mailpit, PiruWamp actualiza <code>SMTP</code>, <code>smtp_port</code> y <code>sendmail_path</code> en <code>php.ini</code>.</li>
+          </ul>
+          <h3>Ejemplo de configuración en Laravel (<code>.env</code>)</h3>
+          <pre><code>MAIL_MAILER=smtp
+MAIL_HOST=127.0.0.1
+MAIL_PORT=1025
+MAIL_USERNAME=null
+MAIL_PASSWORD=null
+MAIL_ENCRYPTION=null</code></pre>
+        </section>
+
+        <section id="preferencias">
+          <h2>Preferencias y Puertos</h2>
+          <p>
+            Haz clic en el icono de engranaje (<strong>⚙</strong>) o ve a <strong>Sistema → Preferencias...</strong>
+            para abrir la ventana de configuración dividida en tres pestañas:
+          </p>
+          <ul>
+            <li><strong>General</strong>: Minimizar a bandeja al cerrar, ejecutar minimizado, iniciar servicios automáticamente al abrir (<code>auto_start_services</code>), cambio de carpeta <code>www</code>, accesos a carpetas del sistema, editor (Notepad / Notepad++) y archivo <code>hosts</code>.</li>
+            <li><strong>Servicios &amp; Puertos</strong>: Cambia los puertos de Apache HTTP (default <code>80</code>), MariaDB (default <code>3306</code>) y Mailpit (<code>1025</code> / <code>8025</code>). Si algún servicio está activo, se reinicia automáticamente al guardar.</li>
+            <li><strong>Mail Catcher</strong>: Estado actual de Mailpit, puertos activos y accesos directos para iniciar, abrir la bandeja web o administrar versiones.</li>
+          </ul>
+        </section>
+
+        <section id="insights">
+          <h2>Insights (Monitor en Vivo)</h2>
+          <p>
+            Disponible desde el menú <strong>Insights</strong>. Escucha bajo demanda en el puerto local
+            <code>9912</code> (desactivado por defecto para cero impacto en rendimiento) y permite filtrar eventos
+            por tipo: <strong>HTTP</strong>, <strong>Logs</strong>, <strong>Queries</strong> y <strong>Dump</strong>.
+          </p>
+        </section>
+
+        <section id="arquitectura">
+          <h2>Arquitectura del Proyecto</h2>
+          <table class="docs-table">
+            <thead>
+              <tr>
+                <th>Ruta</th>
+                <th>Responsabilidad</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>src/main.rs</code></td>
+                <td>Punto de entrada, control de instancia única, manejador <code>--sync-hosts</code> y lanzamiento de la app.</td>
+              </tr>
+              <tr>
+                <td><code>src/core/</code></td>
+                <td>Configuración persistente (<code>config.rs</code>), logger (<code>logger.rs</code>) y utilidades de red/shell (<code>utils.rs</code>).</td>
+              </tr>
+              <tr>
+                <td><code>src/managers/</code></td>
+                <td>Repositorios oficiales, gestor de PHP, Virtual Hosts, archivo hosts, instalación inicial y monitor Insights.</td>
+              </tr>
+              <tr>
+                <td><code>src/services/</code></td>
+                <td>Ciclo de vida y configuración de Apache (<code>apache.rs</code>), MariaDB (<code>mariadb.rs</code>) y Mailpit (<code>mailpit.rs</code>).</td>
+              </tr>
+              <tr>
+                <td><code>src/ui/</code></td>
+                <td>Ventana principal Win32 (<code>app.rs</code>), renderizado GDI con doble búfer (<code>paint.rs</code>), diálogos (<code>dialogs.rs</code>), iconos SVG con <code>resvg</code> (<code>icons.rs</code>), IDs, tema y bandeja del sistema.</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="faq">
+          <h2>Solución de Problemas (FAQ)</h2>
+
+          <h3>El puerto 80 o 3306 está ocupado por IIS, Docker u otro servicio</h3>
+          <p>
+            Abre <strong>Preferencias → Servicios &amp; Puertos</strong>, cambia el puerto de Apache (ej. <code>8080</code>)
+            o MariaDB (ej. <code>3307</code>) y pulsa <strong>Guardar y Aplicar Puertos</strong>.
+          </p>
+
+          <h3>El navegador muestra advertencia con <code>https://miweb.test</code></h3>
+          <p>
+            Es el comportamiento normal de un certificado SSL autofirmado local. Puedes aceptar la excepción en el
+            navegador o importar <code>etc/ssl/piruwamp.crt</code> en el almacén de Entidades de certificación raíz
+            de confianza de Windows.
+          </p>
+
+          <h3>No se actualizó el archivo <code>hosts</code></h3>
+          <p>
+            Acepta el aviso UAC cuando PiruWamp solicite permisos para sincronizar <code>hosts</code>, o ábrelo
+            manualmente desde el botón de documento en la barra superior.
+          </p>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>© Pirulug • PiruWamp (Rust Edition) • Licencia MIT</div>
+      <div class="footer-links">
+        <a href="index.html">Inicio</a>
+        <a href="https://github.com/pirulug/piruwamp-rust/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/pirulug/piruwamp-rust" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
