@@ -102,7 +102,6 @@ pub struct PiruWampApp {
     pub(super) btn_qa_both: HWND,
     pub(super) btn_qa_localhost: HWND,
     pub(super) btn_qa_pma: HWND,
-    pub(super) btn_qa_terminal: HWND,
     pub(super) btn_qa_root: HWND,
     pub(super) btn_qa_create: HWND,
     pub(super) combo_projects: HWND,
@@ -404,7 +403,6 @@ impl PiruWampApp {
             btn_qa_both: HWND::default(),
             btn_qa_localhost: HWND::default(),
             btn_qa_pma: HWND::default(),
-            btn_qa_terminal: HWND::default(),
             btn_qa_root: HWND::default(),
             btn_qa_create: HWND::default(),
             combo_projects: HWND::default(),
@@ -864,17 +862,15 @@ impl PiruWampApp {
             LPARAM(1),
         );
 
-        // Bottom 5 Laragon action buttons (y=408, h=36)
-        self.btn_qa_both = self.create_btn(hinstance, "Iniciar Todo", ID_QA_BOTH, 20, 408, 134, 36, true);
-        self.btn_qa_localhost = self.create_btn(hinstance, "Web", ID_QA_LOCALHOST, 162, 408, 134, 36, false);
-        self.btn_qa_pma = self.create_btn(hinstance, "Base de Datos", ID_QA_PHPMYADMIN, 304, 408, 134, 36, false);
-        self.btn_qa_terminal = self.create_btn(hinstance, "Terminal", ID_QA_TERMINAL, 446, 408, 134, 36, false);
-        self.btn_qa_root = self.create_btn(hinstance, "Root", ID_QA_ROOT, 588, 408, 134, 36, false);
+        // Bottom 4 action buttons (y=408, h=36, evenly distributed across 704px)
+        self.btn_qa_both = self.create_btn(hinstance, "Iniciar Todo", ID_QA_BOTH, 20, 408, 168, 36, true);
+        self.btn_qa_localhost = self.create_btn(hinstance, "Web", ID_QA_LOCALHOST, 198, 408, 168, 36, false);
+        self.btn_qa_pma = self.create_btn(hinstance, "Base de Datos", ID_QA_PHPMYADMIN, 376, 408, 168, 36, false);
+        self.btn_qa_root = self.create_btn(hinstance, "Root", ID_QA_ROOT, 554, 408, 170, 36, false);
 
         UiIcons::set_button_imagelist(self.btn_qa_both, self.icons.iml_play);
         UiIcons::set_button_imagelist(self.btn_qa_localhost, self.icons.iml_globe);
         UiIcons::set_button_imagelist(self.btn_qa_pma, self.icons.iml_database);
-        UiIcons::set_button_imagelist(self.btn_qa_terminal, self.icons.iml_terminal);
         UiIcons::set_button_imagelist(self.btn_qa_root, self.icons.iml_folder);
     }
 
@@ -1614,9 +1610,6 @@ impl PiruWampApp {
             ID_QA_BOTH => self.toggle_both(),
             ID_QA_LOCALHOST => self.open_localhost(),
             ID_QA_PHPMYADMIN => self.open_phpmyadmin(),
-            ID_QA_TERMINAL => {
-                open_terminal_in_dir(&config().www_path(), config().php_path().as_deref());
-            }
             ID_QA_ROOT => {
                 open_path_in_shell(&config().www_path().to_string_lossy());
             }

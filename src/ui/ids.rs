@@ -12,7 +12,6 @@ pub const ID_MAILPIT_WEB_BTN: usize = 205;
 pub const ID_QA_BOTH: usize = 210;
 pub const ID_QA_LOCALHOST: usize = 211;
 pub const ID_QA_PHPMYADMIN: usize = 212;
-pub const ID_QA_TERMINAL: usize = 213;
 pub const ID_QA_ROOT: usize = 214;
 pub const ID_QA_CREATE_PROJ: usize = 215;
 

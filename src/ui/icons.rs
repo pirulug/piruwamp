@@ -20,7 +20,6 @@ pub struct UiIcons {
     pub iml_restart: HIMAGELIST,
     pub iml_globe: HIMAGELIST,
     pub iml_database: HIMAGELIST,
-    pub iml_terminal: HIMAGELIST,
     pub iml_folder: HIMAGELIST,
     pub iml_mail: HIMAGELIST,
     pub iml_open: HIMAGELIST,
@@ -46,7 +45,6 @@ impl UiIcons {
         let svg_restart = include_str!("../../assets/icons/refresh-cw.svg");
         let svg_globe = include_str!("../../assets/icons/globe.svg");
         let svg_db = include_str!("../../assets/icons/database.svg");
-        let svg_terminal = include_str!("../../assets/icons/terminal.svg");
         let svg_folder = include_str!("../../assets/icons/folder.svg");
         let svg_server = include_str!("../../assets/icons/server.svg");
         let svg_mail = include_str!("../../assets/icons/mail.svg");
@@ -63,7 +61,6 @@ impl UiIcons {
             iml_restart: make_imagelist(svg_restart, "#2563eb", 15),
             iml_globe: make_imagelist(svg_globe, "#2563eb", 16),
             iml_database: make_imagelist(svg_db, "#0284c7", 16),
-            iml_terminal: make_imagelist(svg_terminal, "#334155", 16),
             iml_folder: make_imagelist(svg_folder, "#d97706", 16),
             iml_mail: make_imagelist(svg_mail, "#7c3aed", 15),
             iml_open: make_imagelist(svg_open, "#2563eb", 15),
