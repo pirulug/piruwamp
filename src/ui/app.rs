@@ -32,8 +32,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SM_CYSCREEN, SM_CYSMICON, SW_HIDE, SW_RESTORE, SW_SHOW, SendMessageW, SetForegroundWindow,
     SetMenu, SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage,
     WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_PAINT, WM_SETFONT, WM_SETICON, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
-    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    WM_DESTROY, WM_ERASEBKGND, WM_PAINT, WM_SETFONT, WM_SETICON, WM_TIMER, WNDCLASSEXW, WS_CAPTION,
+    WS_CHILD,
+    WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
+    WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::PCWSTR;
 
@@ -72,13 +74,13 @@ pub struct PiruWampApp {
     pub(super) status_refresh_running: Arc<AtomicBool>,
     pub(super) pending_alert: Arc<Mutex<Option<(String, String)>>>,
     pub(super) last_status_check: Instant,
+    pub(super) last_ui_state: (bool, bool, bool, bool),
 
     pub(super) tray: TrayIconManager,
     pub(super) tray_rx: Receiver<TrayCommand>,
     pub(super) tray_notified: bool,
     pub(super) should_quit: bool,
 
-    pub(super) active_tab: MainTab,
     pub(super) logs: Vec<String>,
     pub(super) projects: Vec<String>,
     pub(super) minimize_to_tray: bool,
@@ -88,36 +90,24 @@ pub struct PiruWampApp {
     pub(super) sys_menu: HMENU,
     pub(super) proj_menu: HMENU,
     pub(super) mailpit_menu: HMENU,
-    pub(super) btn_tab_control: HWND,
-    pub(super) btn_tab_locations: HWND,
+    pub(super) btn_hosts: HWND,
+    pub(super) btn_about: HWND,
+    pub(super) btn_settings: HWND,
     pub(super) btn_apache_toggle: HWND,
     pub(super) btn_apache_restart: HWND,
     pub(super) btn_mariadb_toggle: HWND,
+    pub(super) btn_mailpit_toggle: HWND,
+    pub(super) btn_mailpit_web: HWND,
     pub(super) btn_qa_both: HWND,
     pub(super) btn_qa_localhost: HWND,
     pub(super) btn_qa_pma: HWND,
+    pub(super) btn_qa_terminal: HWND,
+    pub(super) btn_qa_root: HWND,
     pub(super) btn_qa_create: HWND,
     pub(super) combo_projects: HWND,
     pub(super) btn_proj_open: HWND,
     pub(super) btn_proj_config: HWND,
-    pub(super) btn_proj_refresh: HWND,
-    pub(super) btn_proj_hosts: HWND,
-    pub(super) btn_proj_hosts_npp: HWND,
-    pub(super) btn_log_php: HWND,
-    pub(super) btn_log_apache: HWND,
-    pub(super) btn_log_clear: HWND,
     pub(super) edit_console: HWND,
-
-    pub(super) edit_www: HWND,
-    pub(super) btn_www_apply: HWND,
-    pub(super) btn_www_restore: HWND,
-    pub(super) btn_www_open: HWND,
-    pub(super) btn_open_root: HWND,
-    pub(super) btn_open_data: HWND,
-    pub(super) btn_open_tmp: HWND,
-    pub(super) btn_loc_notepad: HWND,
-    pub(super) btn_loc_npp: HWND,
-    pub(super) btn_loc_hosts: HWND,
 
     pub(super) hwnd_create_proj: Option<HWND>,
     pub(super) hwnd_extensions: Option<HWND>,
@@ -143,6 +133,11 @@ pub struct PiruWampApp {
     pub(super) proj_config_target: Option<String>,
     pub(super) hwnd_about: Option<HWND>,
     pub(super) hwnd_ports: Option<HWND>,
+    pub(super) hwnd_settings: Option<HWND>,
+    pub(super) prefs_tab: u8,
+    pub(super) prefs_tab_general: Vec<HWND>,
+    pub(super) prefs_tab_services: Vec<HWND>,
+    pub(super) prefs_tab_mail: Vec<HWND>,
 }
 
 unsafe impl Send for PiruWampApp {}
@@ -176,8 +171,8 @@ impl PiruWampApp {
 
             let screen_w = GetSystemMetrics(SM_CXSCREEN);
             let screen_h = GetSystemMetrics(SM_CYSCREEN);
-            let win_w = 720;
-            let win_h = 676;
+            let win_w = 760;
+            let win_h = 526;
             let pos_x = ((screen_w - win_w) / 2).max(40);
             let pos_y = ((screen_h - win_h) / 2).max(30);
 
@@ -205,7 +200,7 @@ impl PiruWampApp {
             let mut app = Box::new(Self::new(hwnd, icon_path, hicon_big, hicon_small, start_minimized));
             app.build_menu_bar();
             app.build_controls(hinstance);
-            app.sync_tab_visibility();
+            app.update_window_title();
             app.update_console_text();
 
             let setup_required = app.hwnd_setup.is_some();
@@ -383,11 +378,11 @@ impl PiruWampApp {
             status_refresh_running: Arc::new(AtomicBool::new(false)),
             pending_alert: Arc::new(Mutex::new(None)),
             last_status_check: Instant::now(),
+            last_ui_state: (false, false, false, false),
             tray,
             tray_rx: rx,
             tray_notified: false,
             should_quit: false,
-            active_tab: MainTab::Control,
             logs: logger().get_history(),
             projects: Vec::new(),
             minimize_to_tray: config().minimize_to_tray(),
@@ -396,35 +391,24 @@ impl PiruWampApp {
             sys_menu: HMENU::default(),
             proj_menu: HMENU::default(),
             mailpit_menu: HMENU::default(),
-            btn_tab_control: HWND::default(),
-            btn_tab_locations: HWND::default(),
+            btn_hosts: HWND::default(),
+            btn_about: HWND::default(),
+            btn_settings: HWND::default(),
             btn_apache_toggle: HWND::default(),
             btn_apache_restart: HWND::default(),
             btn_mariadb_toggle: HWND::default(),
+            btn_mailpit_toggle: HWND::default(),
+            btn_mailpit_web: HWND::default(),
             btn_qa_both: HWND::default(),
             btn_qa_localhost: HWND::default(),
             btn_qa_pma: HWND::default(),
+            btn_qa_terminal: HWND::default(),
+            btn_qa_root: HWND::default(),
             btn_qa_create: HWND::default(),
             combo_projects: HWND::default(),
             btn_proj_open: HWND::default(),
             btn_proj_config: HWND::default(),
-            btn_proj_refresh: HWND::default(),
-            btn_proj_hosts: HWND::default(),
-            btn_proj_hosts_npp: HWND::default(),
-            btn_log_php: HWND::default(),
-            btn_log_apache: HWND::default(),
-            btn_log_clear: HWND::default(),
             edit_console: HWND::default(),
-            edit_www: HWND::default(),
-            btn_www_apply: HWND::default(),
-            btn_www_restore: HWND::default(),
-            btn_www_open: HWND::default(),
-            btn_open_root: HWND::default(),
-            btn_open_data: HWND::default(),
-            btn_open_tmp: HWND::default(),
-            btn_loc_notepad: HWND::default(),
-            btn_loc_npp: HWND::default(),
-            btn_loc_hosts: HWND::default(),
             hwnd_create_proj: None,
             hwnd_extensions: None,
             ext_list: Vec::new(),
@@ -445,6 +429,11 @@ impl PiruWampApp {
             proj_config_target: None,
             hwnd_about: None,
             hwnd_ports: None,
+            hwnd_settings: None,
+            prefs_tab: 0,
+            prefs_tab_general: Vec::new(),
+            prefs_tab_services: Vec::new(),
+            prefs_tab_mail: Vec::new(),
         };
 
         if setup_required {
@@ -490,6 +479,12 @@ impl PiruWampApp {
             PCWSTR(to_wide("Editor: Notepad++").as_ptr()),
         );
         let _ = AppendMenuW(sys_menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(
+            sys_menu,
+            MF_STRING,
+            ID_BTN_SETTINGS,
+            PCWSTR(to_wide("Preferencias...").as_ptr()),
+        );
         let _ = AppendMenuW(
             sys_menu,
             MF_STRING,
@@ -550,6 +545,12 @@ impl PiruWampApp {
             PCWSTR(to_wide("Abrir Terminal con PHP").as_ptr()),
         );
         let _ = AppendMenuW(
+            php_menu,
+            MF_STRING,
+            ID_LOG_PHP,
+            PCWSTR(to_wide("Ver php_errors.log").as_ptr()),
+        );
+        let _ = AppendMenuW(
             menu_bar,
             MF_POPUP,
             php_menu.0 as usize,
@@ -580,6 +581,12 @@ impl PiruWampApp {
             MF_STRING,
             IDM_APACHE_VERSIONS,
             PCWSTR(to_wide("Administrar Versiones de Apache").as_ptr()),
+        );
+        let _ = AppendMenuW(
+            ap_menu,
+            MF_STRING,
+            ID_LOG_APACHE,
+            PCWSTR(to_wide("Ver Apache error.log").as_ptr()),
         );
         let _ = AppendMenuW(
             menu_bar,
@@ -626,7 +633,7 @@ impl PiruWampApp {
             loc_menu,
             MF_STRING,
             IDM_LOC_TAB,
-            PCWSTR(to_wide("Ver Pestana de Ubicaciones").as_ptr()),
+            PCWSTR(to_wide("Configuracion y Ubicaciones...").as_ptr()),
         );
         let _ = AppendMenuW(
             loc_menu,
@@ -752,31 +759,28 @@ impl PiruWampApp {
     }
 
     unsafe fn build_controls(&mut self, hinstance: HINSTANCE) {
-        self.btn_tab_control = self.create_btn(hinstance, "Control", ID_TAB_CONTROL, 500, 22, 86, 30, true);
-        self.btn_tab_locations = self.create_btn(hinstance, "Ubicaciones", ID_TAB_LOCATIONS, 594, 22, 94, 30, false);
+        // Header: right-side h / ? / settings icon buttons
+        self.btn_hosts = self.create_btn(hinstance, "h", ID_PROJ_HOSTS, 616, 20, 32, 28, false);
+        self.btn_about = self.create_btn(hinstance, "?", IDM_ABOUT, 654, 20, 32, 28, false);
+        self.btn_settings = self.create_btn(hinstance, "⚙", ID_BTN_SETTINGS, 692, 20, 32, 28, false);
 
-        self.btn_apache_toggle = self.create_btn(hinstance, "Iniciar", ID_APACHE_TOGGLE, 30, 142, 200, 30, true);
-        self.btn_apache_restart = self.create_btn(hinstance, "Reiniciar", ID_APACHE_RESTART, 238, 142, 92, 30, false);
-        self.btn_mariadb_toggle = self.create_btn(hinstance, "Iniciar", ID_MARIADB_TOGGLE, 374, 142, 300, 30, true);
+        // Service rows (Apache y=88, MariaDB y=128, Mailpit y=168)
+        self.btn_apache_toggle = self.create_btn(hinstance, "Iniciar", ID_APACHE_TOGGLE, 542, 88, 88, 28, false);
+        self.btn_apache_restart = self.create_btn(hinstance, "Reiniciar", ID_APACHE_RESTART, 636, 88, 88, 28, false);
+        self.btn_mariadb_toggle = self.create_btn(hinstance, "Iniciar", ID_MARIADB_TOGGLE, 542, 128, 182, 28, false);
+        self.btn_mailpit_toggle = self.create_btn(hinstance, "Iniciar", ID_MAILPIT_TOGGLE_BTN, 542, 168, 88, 28, false);
+        self.btn_mailpit_web = self.create_btn(hinstance, "Web", ID_MAILPIT_WEB_BTN, 636, 168, 88, 28, false);
 
-        self.btn_qa_both = self.create_btn(hinstance, "Iniciar Ambos", ID_QA_BOTH, 30, 230, 152, 30, false);
-        self.btn_qa_localhost = self.create_btn(hinstance, "Localhost", ID_QA_LOCALHOST, 190, 230, 152, 30, false);
-        self.btn_qa_pma = self.create_btn(hinstance, "phpMyAdmin", ID_QA_PHPMYADMIN, 350, 230, 152, 30, false);
-        self.btn_qa_create = self.create_btn(hinstance, "Crear Proyecto", ID_QA_CREATE_PROJ, 510, 230, 164, 30, true);
-
-        self.btn_proj_refresh = self.create_btn(hinstance, "Refrescar", ID_PROJ_REFRESH, 434, 290, 78, 24, false);
-        self.btn_proj_hosts = self.create_btn(hinstance, "Hosts", ID_PROJ_HOSTS, 518, 290, 68, 24, false);
-        self.btn_proj_hosts_npp = self.create_btn(hinstance, "Hosts N++", ID_PROJ_HOSTS_NPP, 592, 290, 82, 24, false);
-
+        // Projects row (y=224)
         let combo_cls = to_wide("COMBOBOX");
         self.combo_projects = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             PCWSTR(combo_cls.as_ptr()),
             PCWSTR::null(),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(CBS_DROPDOWNLIST as u32) | WS_VSCROLL,
-            30,
-            324,
-            452,
+            108,
+            224,
+            342,
             200,
             Some(self.hwnd),
             Some(HMENU(ID_PROJ_COMBO as _)),
@@ -790,23 +794,21 @@ impl PiruWampApp {
             WPARAM(self.fonts.body.0 as usize),
             LPARAM(1),
         );
-        self.btn_proj_open = self.create_btn(hinstance, "Abrir Sitio", ID_PROJ_OPEN, 490, 322, 90, 28, false);
-        self.btn_proj_config = self.create_btn(hinstance, "Configurar", ID_PROJ_CONFIG, 586, 322, 88, 28, false);
+        self.btn_proj_open = self.create_btn(hinstance, "Abrir", ID_PROJ_OPEN, 458, 224, 82, 28, false);
+        self.btn_proj_config = self.create_btn(hinstance, "Configurar", ID_PROJ_CONFIG, 546, 224, 90, 28, false);
+        self.btn_qa_create = self.create_btn(hinstance, "+ Nuevo", ID_QA_CREATE_PROJ, 642, 224, 82, 28, false);
 
-        self.btn_log_php = self.create_btn(hinstance, "php_errors.log", ID_LOG_PHP, 386, 380, 102, 24, false);
-        self.btn_log_apache = self.create_btn(hinstance, "Apache error.log", ID_LOG_APACHE, 494, 380, 114, 24, false);
-        self.btn_log_clear = self.create_btn(hinstance, "Limpiar", ID_LOG_CLEAR, 614, 380, 74, 24, false);
-
+        // Console log (y=262..378)
         let edit_cls = to_wide("EDIT");
         self.edit_console = CreateWindowExW(
             WS_EX_CLIENTEDGE,
             PCWSTR(edit_cls.as_ptr()),
             PCWSTR::null(),
             WS_CHILD | WS_VISIBLE | WS_VSCROLL | WINDOW_STYLE(0x0004 | 0x0040 | 0x0800),
-            16,
-            410,
-            672,
-            196,
+            20,
+            262,
+            704,
+            116,
             Some(self.hwnd),
             Some(HMENU(ID_LOG_CONSOLE as _)),
             Some(hinstance),
@@ -820,90 +822,27 @@ impl PiruWampApp {
             LPARAM(1),
         );
 
-        let www_val = to_wide(&config().www_path().to_string_lossy());
-        self.edit_www = CreateWindowExW(
-            WS_EX_CLIENTEDGE,
-            PCWSTR(edit_cls.as_ptr()),
-            PCWSTR(www_val.as_ptr()),
-            WS_CHILD | WS_TABSTOP | WINDOW_STYLE(0x0080),
-            30,
-            122,
-            400,
-            26,
-            Some(self.hwnd),
-            Some(HMENU(ID_LOC_WWW_EDIT as _)),
-            Some(hinstance),
-            None,
-        )
-        .unwrap_or_default();
-        let _ = PostMessageW(
-            Some(self.edit_www),
-            WM_SETFONT,
-            WPARAM(self.fonts.body.0 as usize),
-            LPARAM(1),
-        );
-
-        self.btn_www_apply = self.create_btn(hinstance, "Aplicar", ID_LOC_WWW_APPLY, 438, 120, 74, 28, true);
-        self.btn_www_restore = self.create_btn(hinstance, "Restaurar", ID_LOC_WWW_RESTORE, 518, 120, 82, 28, false);
-        self.btn_www_open = self.create_btn(hinstance, "Abrir", ID_LOC_WWW_OPEN, 606, 120, 68, 28, false);
-
-        self.btn_open_root = self.create_btn(hinstance, "Abrir", ID_LOC_OPEN_ROOT, 606, 214, 68, 26, false);
-        self.btn_open_data = self.create_btn(hinstance, "Abrir", ID_LOC_OPEN_DATA, 606, 248, 68, 26, false);
-        self.btn_open_tmp = self.create_btn(hinstance, "Abrir", ID_LOC_OPEN_TMP, 606, 282, 68, 26, false);
-
-        self.btn_loc_notepad = self.create_btn(hinstance, "Usar Notepad", ID_LOC_EDITOR_NOTEPAD, 356, 526, 106, 28, false);
-        self.btn_loc_npp = self.create_btn(hinstance, "Usar Notepad++", ID_LOC_EDITOR_NPP, 468, 526, 114, 28, false);
-        self.btn_loc_hosts = self.create_btn(hinstance, "Abrir Hosts", ID_LOC_OPEN_HOSTS, 588, 526, 86, 28, false);
+        // Bottom 5 Laragon action buttons (y=408, h=36)
+        self.btn_qa_both = self.create_btn(hinstance, "Iniciar Todo", ID_QA_BOTH, 20, 408, 134, 36, true);
+        self.btn_qa_localhost = self.create_btn(hinstance, "Web", ID_QA_LOCALHOST, 162, 408, 134, 36, false);
+        self.btn_qa_pma = self.create_btn(hinstance, "Base de Datos", ID_QA_PHPMYADMIN, 304, 408, 134, 36, false);
+        self.btn_qa_terminal = self.create_btn(hinstance, "Terminal", ID_QA_TERMINAL, 446, 408, 134, 36, false);
+        self.btn_qa_root = self.create_btn(hinstance, "Root", ID_QA_ROOT, 588, 408, 134, 36, false);
     }
 
-    unsafe fn sync_tab_visibility(&self) {
-        let is_ctrl = self.active_tab == MainTab::Control;
-        let show_ctrl = if is_ctrl { SW_SHOW } else { SW_HIDE };
-        let show_loc = if is_ctrl { SW_HIDE } else { SW_SHOW };
-
-        for h in [
-            self.btn_apache_toggle,
-            self.btn_apache_restart,
-            self.btn_mariadb_toggle,
-            self.btn_qa_both,
-            self.btn_qa_localhost,
-            self.btn_qa_pma,
-            self.btn_qa_create,
-            self.combo_projects,
-            self.btn_proj_open,
-            self.btn_proj_config,
-            self.btn_proj_refresh,
-            self.btn_proj_hosts,
-            self.btn_proj_hosts_npp,
-            self.btn_log_php,
-            self.btn_log_apache,
-            self.btn_log_clear,
-            self.edit_console,
-        ] {
-            let _ = ShowWindow(h, show_ctrl);
-        }
-
-        for h in [
-            self.edit_www,
-            self.btn_www_apply,
-            self.btn_www_restore,
-            self.btn_www_open,
-            self.btn_open_root,
-            self.btn_open_data,
-            self.btn_open_tmp,
-            self.btn_loc_notepad,
-            self.btn_loc_npp,
-            self.btn_loc_hosts,
-        ] {
-            let _ = ShowWindow(h, show_loc);
-        }
-
-        let _ = InvalidateRect(Some(self.hwnd), None, true);
+    pub(super) unsafe fn update_window_title(&self) {
+        let php_ver = config()
+            .active_php_version()
+            .unwrap_or_else(|| "Sin PHP".to_string());
+        let title = format!("PiruWamp  •  {}  •  127.0.0.1", php_ver);
+        let w = to_wide(&title);
+        let _ = SetWindowTextW(self.hwnd, PCWSTR(w.as_ptr()));
     }
 
     pub(super) unsafe fn update_service_buttons(&self) {
         let ap_on = self.apache_running.load(Ordering::SeqCst);
         let db_on = self.mariadb_running.load(Ordering::SeqCst);
+        let mp_on = self.mailpit.is_running();
 
         let ap_txt = to_wide(if ap_on { "Detener" } else { "Iniciar" });
         let _ = SetWindowTextW(self.btn_apache_toggle, PCWSTR(ap_txt.as_ptr()));
@@ -912,10 +851,19 @@ impl PiruWampApp {
         let db_txt = to_wide(if db_on { "Detener" } else { "Iniciar" });
         let _ = SetWindowTextW(self.btn_mariadb_toggle, PCWSTR(db_txt.as_ptr()));
 
+        let mp_txt = to_wide(if mp_on { "Detener" } else { "Iniciar" });
+        let _ = SetWindowTextW(self.btn_mailpit_toggle, PCWSTR(mp_txt.as_ptr()));
+        let _ = EnableWindow(self.btn_mailpit_web, config().mailpit_exe().is_some());
+        CheckMenuItem(
+            self.mailpit_menu,
+            IDM_MAILPIT_TOGGLE as u32,
+            if mp_on { MF_CHECKED.0 } else { MF_UNCHECKED.0 },
+        );
+
         let both_txt = to_wide(if ap_on && db_on {
-            "Detener Ambos"
+            "Detener Todo"
         } else {
-            "Iniciar Ambos"
+            "Iniciar Todo"
         });
         let _ = SetWindowTextW(self.btn_qa_both, PCWSTR(both_txt.as_ptr()));
 
@@ -997,6 +945,12 @@ impl PiruWampApp {
         unsafe {
             self.update_projects_ui();
             self.update_service_buttons();
+        }
+        if config().auto_start_services()
+            && (!self.apache_running.load(Ordering::SeqCst)
+                || !self.mariadb_running.load(Ordering::SeqCst))
+        {
+            self.toggle_both();
         }
     }
 
@@ -1310,6 +1264,15 @@ impl PiruWampApp {
         if self.last_status_check.elapsed() >= Duration::from_secs(2) {
             self.refresh_service_flags_async();
             self.last_status_check = Instant::now();
+        }
+        let cur_state = (
+            self.apache_running.load(Ordering::SeqCst),
+            self.mariadb_running.load(Ordering::SeqCst),
+            self.mailpit.is_running(),
+            self.service_busy.load(Ordering::SeqCst),
+        );
+        if cur_state != self.last_ui_state {
+            self.last_ui_state = cur_state;
             unsafe { self.update_service_buttons() };
         }
 
@@ -1449,20 +1412,149 @@ impl PiruWampApp {
 
     pub(super) fn handle_command(&mut self, id: usize, notify_code: u16) {
         match id {
-            ID_TAB_CONTROL => {
-                self.active_tab = MainTab::Control;
-                unsafe { self.sync_tab_visibility() };
-            }
-            ID_TAB_LOCATIONS | IDM_LOC_TAB => {
-                self.active_tab = MainTab::Locations;
-                unsafe { self.sync_tab_visibility() };
-            }
+            ID_BTN_SETTINGS | IDM_LOC_TAB => self.open_settings_window(),
+            ID_PREF_TAB_GENERAL => unsafe {
+                self.prefs_tab = 0;
+                self.sync_prefs_tab();
+            },
+            ID_PREF_TAB_SERVICES => unsafe {
+                self.prefs_tab = 1;
+                self.sync_prefs_tab();
+            },
+            ID_PREF_TAB_MAIL => unsafe {
+                self.prefs_tab = 2;
+                self.sync_prefs_tab();
+            },
+            ID_PREF_CHK_MINIMIZE_TRAY => unsafe {
+                if let Some(h) = self.hwnd_settings {
+                    if let Ok(chk) = GetDlgItem(Some(h), ID_PREF_CHK_MINIMIZE_TRAY as i32) {
+                        let checked = SendMessageW(chk, 0x00F0, None, None).0 == 1;
+                        self.minimize_to_tray = checked;
+                        config().set_minimize_to_tray(checked);
+                        CheckMenuItem(
+                            self.sys_menu,
+                            IDM_MINIMIZE_TRAY as u32,
+                            if checked { MF_CHECKED.0 } else { MF_UNCHECKED.0 },
+                        );
+                    }
+                }
+            },
+            ID_PREF_CHK_START_MIN => unsafe {
+                if let Some(h) = self.hwnd_settings {
+                    if let Ok(chk) = GetDlgItem(Some(h), ID_PREF_CHK_START_MIN as i32) {
+                        let checked = SendMessageW(chk, 0x00F0, None, None).0 == 1;
+                        self.start_minimized = checked;
+                        config().set_start_minimized(checked);
+                        CheckMenuItem(
+                            self.sys_menu,
+                            IDM_START_MINIMIZED as u32,
+                            if checked { MF_CHECKED.0 } else { MF_UNCHECKED.0 },
+                        );
+                    }
+                }
+            },
+            ID_PREF_CHK_AUTO_START => unsafe {
+                if let Some(h) = self.hwnd_settings {
+                    if let Ok(chk) = GetDlgItem(Some(h), ID_PREF_CHK_AUTO_START as i32) {
+                        let checked = SendMessageW(chk, 0x00F0, None, None).0 == 1;
+                        config().set_auto_start_services(checked);
+                    }
+                }
+            },
+            ID_PREF_PORTS_RESET => unsafe {
+                if let Some(h) = self.hwnd_settings {
+                    for (cid, val) in [
+                        (ID_PREF_APACHE_PORT, "80"),
+                        (ID_PREF_MARIADB_PORT, "3306"),
+                        (ID_PREF_MAILPIT_SMTP, "1025"),
+                        (ID_PREF_MAILPIT_UI, "8025"),
+                    ] {
+                        if let Ok(ed) = GetDlgItem(Some(h), cid as i32) {
+                            let _ = SetWindowTextW(ed, PCWSTR(to_wide(val).as_ptr()));
+                        }
+                    }
+                }
+            },
+            ID_PREF_PORTS_SAVE => unsafe {
+                if let Some(h) = self.hwnd_settings {
+                    let ap = Self::get_child_text(h, ID_PREF_APACHE_PORT as i32)
+                        .trim()
+                        .parse::<u16>()
+                        .ok()
+                        .filter(|&p| p > 0);
+                    let db = Self::get_child_text(h, ID_PREF_MARIADB_PORT as i32)
+                        .trim()
+                        .parse::<u16>()
+                        .ok()
+                        .filter(|&p| p > 0);
+                    let smtp = Self::get_child_text(h, ID_PREF_MAILPIT_SMTP as i32)
+                        .trim()
+                        .parse::<u16>()
+                        .ok()
+                        .filter(|&p| p > 0);
+                    let ui = Self::get_child_text(h, ID_PREF_MAILPIT_UI as i32)
+                        .trim()
+                        .parse::<u16>()
+                        .ok()
+                        .filter(|&p| p > 0);
+                    let (Some(ap), Some(db), Some(smtp), Some(ui)) = (ap, db, smtp, ui) else {
+                        self.show_alert(
+                            "Puertos invalidos",
+                            "Ingresa numeros de puerto validos entre 1 y 65535.",
+                        );
+                        return;
+                    };
+                    let ap_changed = ap != config().apache_port();
+                    let db_changed = db != config().mariadb_port();
+                    let mp_changed =
+                        smtp != config().mailpit_smtp_port() || ui != config().mailpit_ui_port();
+
+                    config().set_apache_port(ap);
+                    config().set_mariadb_port(db);
+                    config().set_mailpit_smtp_port(smtp);
+                    config().set_mailpit_ui_port(ui);
+
+                    self.apache.update_configs();
+                    self.mariadb.update_config();
+                    PHPManager::update_php_ini();
+                    VHostManager::sync_sites_no_uac();
+
+                    if ap_changed {
+                        self.restart_apache_if_running();
+                    }
+                    if db_changed && self.mariadb_running.load(Ordering::SeqCst) {
+                        self.mariadb.stop();
+                        self.mariadb.start();
+                    }
+                    if mp_changed && self.mailpit.is_running() {
+                        self.mailpit.stop();
+                        self.mailpit.start();
+                    }
+                    self.refresh_service_flags();
+                    self.update_service_buttons();
+                    self.show_alert(
+                        "Preferencias guardadas",
+                        "Los puertos fueron guardados y aplicados correctamente.",
+                    );
+                }
+            },
+            ID_LOC_CLOSE => unsafe {
+                if let Some(h) = self.hwnd_settings.take() {
+                    let _ = DestroyWindow(h);
+                }
+            },
             ID_APACHE_TOGGLE => self.toggle_apache(),
             ID_APACHE_RESTART => self.restart_apache_if_running(),
             ID_MARIADB_TOGGLE => self.toggle_mariadb(),
             ID_QA_BOTH => self.toggle_both(),
             ID_QA_LOCALHOST => self.open_localhost(),
             ID_QA_PHPMYADMIN => self.open_phpmyadmin(),
+            ID_QA_TERMINAL => {
+                open_terminal_in_dir(&config().www_path(), config().php_path().as_deref());
+            }
+            ID_QA_ROOT => {
+                open_path_in_shell(&config().www_path().to_string_lossy());
+            }
             ID_QA_CREATE_PROJ => self.open_create_project_window(),
             ID_PROJ_REFRESH | IDM_PROJ_REFRESH => {
                 VHostManager::sync_sites();
@@ -1509,23 +1601,29 @@ impl PiruWampApp {
                 unsafe { self.update_console_text() };
             }
             ID_LOC_WWW_APPLY => unsafe {
-                let txt = Self::get_child_text(self.hwnd, ID_LOC_WWW_EDIT as i32);
-                let p = PathBuf::from(txt.trim());
-                if p.is_dir() {
-                    config().set_www_path(Some(&p));
-                    self.apache.update_configs();
-                    VHostManager::sync_sites();
-                    self.projects = VHostManager::list_projects();
-                    self.update_projects_ui();
-                    self.show_alert("Ubicacion Actualizada", "La carpeta www se actualizo correctamente.");
-                } else {
-                    self.show_alert("Ruta invalida", "El directorio especificado no existe.");
+                if let Some(h) = self.hwnd_settings {
+                    let txt = Self::get_child_text(h, ID_LOC_WWW_EDIT as i32);
+                    let p = PathBuf::from(txt.trim());
+                    if p.is_dir() {
+                        config().set_www_path(Some(&p));
+                        self.apache.update_configs();
+                        VHostManager::sync_sites();
+                        self.projects = VHostManager::list_projects();
+                        self.update_projects_ui();
+                        self.show_alert("Ubicacion Actualizada", "La carpeta www se actualizo correctamente.");
+                    } else {
+                        self.show_alert("Ruta invalida", "El directorio especificado no existe.");
+                    }
                 }
             },
             ID_LOC_WWW_RESTORE => unsafe {
                 config().set_www_path(None);
                 let w = to_wide(&config().www_path().to_string_lossy());
-                let _ = SetWindowTextW(self.edit_www, PCWSTR(w.as_ptr()));
+                if let Some(h) = self.hwnd_settings {
+                    if let Ok(ed) = GetDlgItem(Some(h), ID_LOC_WWW_EDIT as i32) {
+                        let _ = SetWindowTextW(ed, PCWSTR(w.as_ptr()));
+                    }
+                }
                 self.apache.update_configs();
                 VHostManager::sync_sites();
                 self.projects = VHostManager::list_projects();
@@ -1734,32 +1832,27 @@ impl PiruWampApp {
                 }
             }
             IDM_INSIGHTS => self.open_insights_window(),
-            IDM_MAILPIT_TOGGLE => {
+            IDM_MAILPIT_TOGGLE | ID_MAILPIT_TOGGLE_BTN => {
                 if self.mailpit.is_running() {
                     self.mailpit.stop();
-                    unsafe {
-                        CheckMenuItem(self.mailpit_menu, IDM_MAILPIT_TOGGLE as u32, MF_UNCHECKED.0);
-                    }
                 } else if self.mailpit.start() {
                     PHPManager::update_php_ini();
                     self.restart_apache_if_running();
-                    unsafe {
-                        CheckMenuItem(self.mailpit_menu, IDM_MAILPIT_TOGGLE as u32, MF_CHECKED.0);
-                    }
                 } else {
                     self.show_alert(
                         "Mailpit",
-                        "No se pudo iniciar Mailpit. Instala una version desde Mailpit → Administrar Versiones de Mailpit.",
+                        "No se pudo iniciar Mailpit. Instala una version desde Menu -> Mailpit -> Administrar Versiones.",
                     );
                 }
+                unsafe { self.update_service_buttons() };
             }
-            IDM_MAILPIT_WEB => {
+            IDM_MAILPIT_WEB | ID_MAILPIT_WEB_BTN => {
                 let ui_port = config().mailpit_ui_port();
                 if !self.mailpit.is_running() {
                     if !self.mailpit.start() {
                         self.show_alert(
                             "Mailpit",
-                            "No se pudo iniciar Mailpit. Instala una version desde Mailpit → Administrar Versiones de Mailpit.",
+                            "No se pudo iniciar Mailpit. Instala una version desde Menu -> Mailpit -> Administrar Versiones.",
                         );
                         return;
                     }
@@ -1770,9 +1863,7 @@ impl PiruWampApp {
                         thread::sleep(Duration::from_millis(150));
                     }
                 }
-                unsafe {
-                    CheckMenuItem(self.mailpit_menu, IDM_MAILPIT_TOGGLE as u32, MF_CHECKED.0);
-                }
+                unsafe { self.update_service_buttons() };
                 open_path_in_shell(&format!("http://127.0.0.1:{}", ui_port));
             }
             IDM_MAILPIT_VERSIONS => self.open_repo_window(ComponentKind::Mailpit),
@@ -2223,6 +2314,9 @@ unsafe extern "system" fn main_wnd_proc(
     if !ptr.is_null() {
         let app = &mut *ptr;
         match msg {
+            WM_ERASEBKGND => {
+                return LRESULT(1);
+            }
             WM_PAINT => {
                 app.paint();
                 return LRESULT(0);
@@ -2308,6 +2402,8 @@ pub(super) unsafe extern "system" fn sub_wnd_proc(
                     app.hwnd_about = None;
                 } else if app.hwnd_ports == Some(hwnd) {
                     app.hwnd_ports = None;
+                } else if app.hwnd_settings == Some(hwnd) {
+                    app.hwnd_settings = None;
                 } else if app.hwnd_extensions == Some(hwnd) {
                     app.hwnd_extensions = None;
                 } else if app.hwnd_insights == Some(hwnd) {

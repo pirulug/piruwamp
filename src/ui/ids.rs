@@ -1,17 +1,20 @@
 pub const TIMER_TICK_ID: usize = 1;
 
-// Control IDs - Main Window
-pub const ID_TAB_CONTROL: usize = 101;
-pub const ID_TAB_LOCATIONS: usize = 102;
+// Main Window Controls (Laragon-style layout)
+pub const ID_BTN_SETTINGS: usize = 102;
 
 pub const ID_APACHE_TOGGLE: usize = 201;
 pub const ID_APACHE_RESTART: usize = 202;
 pub const ID_MARIADB_TOGGLE: usize = 203;
+pub const ID_MAILPIT_TOGGLE_BTN: usize = 204;
+pub const ID_MAILPIT_WEB_BTN: usize = 205;
 
 pub const ID_QA_BOTH: usize = 210;
 pub const ID_QA_LOCALHOST: usize = 211;
 pub const ID_QA_PHPMYADMIN: usize = 212;
-pub const ID_QA_CREATE_PROJ: usize = 213;
+pub const ID_QA_TERMINAL: usize = 213;
+pub const ID_QA_ROOT: usize = 214;
+pub const ID_QA_CREATE_PROJ: usize = 215;
 
 pub const ID_PROJ_REFRESH: usize = 220;
 pub const ID_PROJ_OPEN: usize = 221;
@@ -25,7 +28,7 @@ pub const ID_LOG_APACHE: usize = 231;
 pub const ID_LOG_CLEAR: usize = 232;
 pub const ID_LOG_CONSOLE: usize = 233;
 
-// Locations Tab IDs
+// Settings / Locations Window IDs
 pub const ID_LOC_WWW_EDIT: usize = 301;
 pub const ID_LOC_WWW_APPLY: usize = 302;
 pub const ID_LOC_WWW_RESTORE: usize = 303;
@@ -36,6 +39,7 @@ pub const ID_LOC_OPEN_TMP: usize = 307;
 pub const ID_LOC_EDITOR_NOTEPAD: usize = 308;
 pub const ID_LOC_EDITOR_NPP: usize = 309;
 pub const ID_LOC_OPEN_HOSTS: usize = 310;
+pub const ID_LOC_CLOSE: usize = 311;
 
 // Menu IDs
 pub const IDM_MINIMIZE_TRAY: usize = 1001;
@@ -125,11 +129,18 @@ pub const ID_PORTS_SAVE: usize = 3603;
 pub const ID_PORTS_RESET: usize = 3604;
 pub const ID_PORTS_CANCEL: usize = 3605;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum MainTab {
-    Control,
-    Locations,
-}
+pub const ID_PREF_TAB_GENERAL: usize = 3701;
+pub const ID_PREF_TAB_SERVICES: usize = 3702;
+pub const ID_PREF_TAB_MAIL: usize = 3703;
+pub const ID_PREF_CHK_MINIMIZE_TRAY: usize = 3710;
+pub const ID_PREF_CHK_START_MIN: usize = 3711;
+pub const ID_PREF_CHK_AUTO_START: usize = 3712;
+pub const ID_PREF_APACHE_PORT: usize = 3720;
+pub const ID_PREF_MARIADB_PORT: usize = 3721;
+pub const ID_PREF_MAILPIT_SMTP: usize = 3722;
+pub const ID_PREF_MAILPIT_UI: usize = 3723;
+pub const ID_PREF_PORTS_SAVE: usize = 3724;
+pub const ID_PREF_PORTS_RESET: usize = 3725;
 
 #[derive(Clone, Default)]
 pub struct DownloadState {

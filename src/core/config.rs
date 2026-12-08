@@ -416,6 +416,16 @@ impl Config {
         self.set_value("start_minimized", if enabled { "true" } else { "false" });
     }
 
+    pub fn auto_start_services(&self) -> bool {
+        self.get_value("auto_start_services")
+            .map(|v| matches!(v.trim().to_lowercase().as_str(), "true" | "1" | "yes" | "si"))
+            .unwrap_or(false)
+    }
+
+    pub fn set_auto_start_services(&self, enabled: bool) {
+        self.set_value("auto_start_services", if enabled { "true" } else { "false" });
+    }
+
     pub fn text_editor(&self) -> String {
         self.get_value("text_editor")
             .map(|v| v.trim().to_string())
@@ -511,11 +521,23 @@ impl Config {
             .unwrap_or(1025)
     }
 
+    pub fn set_mailpit_smtp_port(&self, port: u16) {
+        if port > 0 {
+            self.set_value("mailpit_smtp_port", &port.to_string());
+        }
+    }
+
     pub fn mailpit_ui_port(&self) -> u16 {
         self.get_value("mailpit_ui_port")
             .and_then(|v| v.trim().parse::<u16>().ok())
             .filter(|&p| p > 0)
             .unwrap_or(8025)
+    }
+
+    pub fn set_mailpit_ui_port(&self, port: u16) {
+        if port > 0 {
+            self.set_value("mailpit_ui_port", &port.to_string());
+        }
     }
 }
 

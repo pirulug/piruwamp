@@ -6,13 +6,14 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{PBM_SETRANGE32, PROGRESS_CLASSW};
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_SETCURSEL, CreateWindowExW,
-    DestroyWindow, GetDlgItem, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HMENU,
-    ICON_BIG, ICON_SMALL, IDC_ARROW, IsWindow, LBS_NOTIFY, LB_ADDSTRING, LB_RESETCONTENT,
-    LoadCursorW, PostMessageW, RegisterClassExW, SendMessageW, SetForegroundWindow,
-    SetWindowLongPtrW, WNDCLASSEXW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT, WM_SETICON,
-    WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
-    WS_VISIBLE, WS_VSCROLL, GWLP_USERDATA,
+    BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_SETCURSEL,
+    CreateWindowExW, DestroyWindow, ES_AUTOHSCROLL, ES_NUMBER, GetDlgItem, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, HMENU, ICON_BIG, ICON_SMALL, IDC_ARROW, IsWindow,
+    LBS_NOTIFY, LB_ADDSTRING, LB_RESETCONTENT, LoadCursorW, PostMessageW, RegisterClassExW,
+    SW_HIDE, SW_SHOW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
+    WNDCLASSEXW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT, WM_SETICON, WS_BORDER, WS_CAPTION,
+    WS_CHILD, WS_EX_CLIENTEDGE, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    GWLP_USERDATA,
 };
 use windows::core::PCWSTR;
 
@@ -1330,6 +1331,332 @@ impl PiruWampApp {
             let _ = PostMessageW(Some(b_inst), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
 
             self.hwnd_setup = Some(hwnd);
+        }
+    }
+
+    pub(super) fn open_settings_window(&mut self) {
+        unsafe {
+            if let Some(h) = self.hwnd_settings {
+                if IsWindow(Some(h)).as_bool() {
+                    let _ = SetForegroundWindow(h);
+                    self.sync_prefs_tab();
+                    return;
+                }
+            }
+            let hinstance: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
+            let cls = to_wide("PiruWampSubWinClass");
+            self.register_sub_class(hinstance, &cls);
+
+            let (px, py) = self.center_over_main(556, 446);
+            let hwnd = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                PCWSTR(cls.as_ptr()),
+                PCWSTR(to_wide("Preferencias").as_ptr()),
+                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+                px,
+                py,
+                556,
+                446,
+                Some(self.hwnd),
+                None,
+                Some(hinstance),
+                None,
+            )
+            .unwrap_or_default();
+            self.apply_sub_window_style(hwnd);
+
+            let lbl_cls = to_wide("STATIC");
+            let edit_cls = to_wide("EDIT");
+            let btn_cls = to_wide("BUTTON");
+            let cfg = config();
+
+            let add_lbl = |text: &str,
+                           x: i32,
+                           y: i32,
+                           w: i32,
+                           h: i32,
+                           font: windows::Win32::Graphics::Gdi::HFONT| {
+                let st = CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    PCWSTR(lbl_cls.as_ptr()),
+                    PCWSTR(to_wide(text).as_ptr()),
+                    WS_CHILD | WS_VISIBLE,
+                    x,
+                    y,
+                    w,
+                    h,
+                    Some(hwnd),
+                    None,
+                    Some(hinstance),
+                    None,
+                )
+                .unwrap_or_default();
+                let _ = PostMessageW(Some(st), WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1));
+                st
+            };
+
+            let add_btn = |text: &str, id: usize, x: i32, y: i32, w: i32, h: i32, def: bool| {
+                let style = WS_CHILD
+                    | WS_VISIBLE
+                    | WS_TABSTOP
+                    | WINDOW_STYLE(if def { BS_DEFPUSHBUTTON as u32 } else { BS_PUSHBUTTON as u32 });
+                let b = CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    PCWSTR(btn_cls.as_ptr()),
+                    PCWSTR(to_wide(text).as_ptr()),
+                    style,
+                    x,
+                    y,
+                    w,
+                    h,
+                    Some(hwnd),
+                    Some(HMENU(id as _)),
+                    Some(hinstance),
+                    None,
+                )
+                .unwrap_or_default();
+                let _ = PostMessageW(Some(b), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
+                b
+            };
+
+            let add_chk = |text: &str, id: usize, x: i32, y: i32, w: i32, checked: bool| {
+                let b = CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    PCWSTR(btn_cls.as_ptr()),
+                    PCWSTR(to_wide(text).as_ptr()),
+                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
+                    x,
+                    y,
+                    w,
+                    22,
+                    Some(hwnd),
+                    Some(HMENU(id as _)),
+                    Some(hinstance),
+                    None,
+                )
+                .unwrap_or_default();
+                let _ = PostMessageW(Some(b), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
+                let _ = SendMessageW(b, 0x00F1, Some(WPARAM(if checked { 1 } else { 0 })), None);
+                b
+            };
+
+            let add_num_edit = |val: u16, id: usize, x: i32, y: i32, w: i32| {
+                let ed = CreateWindowExW(
+                    WS_EX_CLIENTEDGE,
+                    PCWSTR(edit_cls.as_ptr()),
+                    PCWSTR(to_wide(&val.to_string()).as_ptr()),
+                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | WINDOW_STYLE(ES_NUMBER as u32),
+                    x,
+                    y,
+                    w,
+                    24,
+                    Some(hwnd),
+                    Some(HMENU(id as _)),
+                    Some(hinstance),
+                    None,
+                )
+                .unwrap_or_default();
+                let _ = PostMessageW(Some(ed), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
+                ed
+            };
+
+            // Top Tabs (General / Servicios & Puertos / Mail Catcher)
+            self.prefs_tab = 0;
+            add_btn("General", ID_PREF_TAB_GENERAL, 16, 12, 110, 28, true);
+            add_btn("Servicios & Puertos", ID_PREF_TAB_SERVICES, 132, 12, 156, 28, false);
+            add_btn("Mail Catcher", ID_PREF_TAB_MAIL, 294, 12, 130, 28, false);
+
+            self.prefs_tab_general.clear();
+            self.prefs_tab_services.clear();
+            self.prefs_tab_mail.clear();
+
+            // --- Tab 0: General ---
+            self.prefs_tab_general.push(add_chk(
+                "Minimizar a la bandeja al cerrar",
+                ID_PREF_CHK_MINIMIZE_TRAY,
+                20,
+                56,
+                320,
+                self.minimize_to_tray,
+            ));
+            self.prefs_tab_general.push(add_chk(
+                "Ejecutar minimizado en bandeja",
+                ID_PREF_CHK_START_MIN,
+                20,
+                84,
+                320,
+                self.start_minimized,
+            ));
+            self.prefs_tab_general.push(add_chk(
+                "Iniciar Todo automáticamente al abrir PiruWamp",
+                ID_PREF_CHK_AUTO_START,
+                20,
+                112,
+                360,
+                cfg.auto_start_services(),
+            ));
+
+            self.prefs_tab_general.push(add_lbl(
+                "Root Documentos (www):",
+                20,
+                148,
+                300,
+                18,
+                self.fonts.heading,
+            ));
+            let ed_www = CreateWindowExW(
+                WS_EX_CLIENTEDGE,
+                PCWSTR(edit_cls.as_ptr()),
+                PCWSTR(to_wide(&cfg.www_path().display().to_string()).as_ptr()),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+                20,
+                170,
+                500,
+                26,
+                Some(hwnd),
+                Some(HMENU(ID_LOC_WWW_EDIT as _)),
+                Some(hinstance),
+                None,
+            )
+            .unwrap_or_default();
+            let _ = PostMessageW(Some(ed_www), WM_SETFONT, WPARAM(self.fonts.body.0 as usize), LPARAM(1));
+            self.prefs_tab_general.push(ed_www);
+
+            self.prefs_tab_general.push(add_btn("Aplicar carpeta", ID_LOC_WWW_APPLY, 20, 202, 126, 26, false));
+            self.prefs_tab_general.push(add_btn("Restaurar", ID_LOC_WWW_RESTORE, 152, 202, 96, 26, false));
+            self.prefs_tab_general.push(add_btn("Abrir www", ID_LOC_WWW_OPEN, 254, 202, 96, 26, false));
+
+            self.prefs_tab_general.push(add_lbl(
+                &format!("Data Dir (MariaDB): {}", cfg.data_path().display()),
+                0,
+                242,
+                500,
+                18,
+                self.fonts.small,
+            ));
+            self.prefs_tab_general.push(add_lbl(
+                &format!("Raíz PiruWamp: {}", cfg.wamp_root_str()),
+                0,
+                260,
+                500,
+                18,
+                self.fonts.small,
+            ));
+            self.prefs_tab_general.push(add_btn("Abrir Raíz", ID_LOC_OPEN_ROOT, 20, 282, 108, 26, false));
+            self.prefs_tab_general.push(add_btn("Abrir Datos", ID_LOC_OPEN_DATA, 134, 282, 108, 26, false));
+            self.prefs_tab_general.push(add_btn("Abrir Tmp", ID_LOC_OPEN_TMP, 248, 282, 100, 26, false));
+
+            self.prefs_tab_general.push(add_lbl(
+                &format!("Editor ({}) y Virtual Hosts (*.test)", cfg.text_editor()),
+                0,
+                320,
+                400,
+                18,
+                self.fonts.heading,
+            ));
+            self.prefs_tab_general.push(add_btn("Usar Notepad", ID_LOC_EDITOR_NOTEPAD, 20, 344, 114, 26, false));
+            self.prefs_tab_general.push(add_btn("Usar Notepad++", ID_LOC_EDITOR_NPP, 140, 344, 126, 26, false));
+            self.prefs_tab_general.push(add_btn("Abrir Hosts", ID_LOC_OPEN_HOSTS, 272, 344, 110, 26, false));
+
+            // --- Tab 1: Servicios & Puertos ---
+            self.prefs_tab_services.push(add_lbl(
+                "Puertos de Servicios",
+                20,
+                56,
+                300,
+                20,
+                self.fonts.heading,
+            ));
+            self.prefs_tab_services.push(add_lbl("Apache HTTP:", 24, 92, 130, 20, self.fonts.body));
+            self.prefs_tab_services.push(add_num_edit(cfg.apache_port(), ID_PREF_APACHE_PORT, 160, 88, 86));
+            self.prefs_tab_services.push(add_lbl("SSL: 443", 260, 92, 74, 20, self.fonts.small));
+            self.prefs_tab_services.push(add_btn("Habilitar / Regenerar SSL", IDM_APACHE_SSL, 342, 87, 178, 26, false));
+
+            self.prefs_tab_services.push(add_lbl("MariaDB / MySQL:", 24, 132, 130, 20, self.fonts.body));
+            self.prefs_tab_services.push(add_num_edit(cfg.mariadb_port(), ID_PREF_MARIADB_PORT, 160, 128, 86));
+
+            self.prefs_tab_services.push(add_lbl("Mailpit SMTP:", 24, 172, 130, 20, self.fonts.body));
+            self.prefs_tab_services.push(add_num_edit(cfg.mailpit_smtp_port(), ID_PREF_MAILPIT_SMTP, 160, 168, 86));
+            self.prefs_tab_services.push(add_lbl("Web UI:", 260, 172, 60, 20, self.fonts.body));
+            self.prefs_tab_services.push(add_num_edit(cfg.mailpit_ui_port(), ID_PREF_MAILPIT_UI, 326, 168, 86));
+
+            self.prefs_tab_services.push(add_lbl(
+                "Nota: Si algún servicio está activo, se reiniciará automáticamente para aplicar los cambios.",
+                0,
+                216,
+                500,
+                36,
+                self.fonts.small,
+            ));
+            self.prefs_tab_services.push(add_btn("Guardar y Aplicar Puertos", ID_PREF_PORTS_SAVE, 20, 264, 196, 30, false));
+            self.prefs_tab_services.push(add_btn("Restaurar por defecto", ID_PREF_PORTS_RESET, 224, 264, 164, 30, false));
+
+            // --- Tab 2: Mail Catcher (Mailpit) ---
+            let mp_state = if self.mailpit.is_running() { "Activo" } else { "Detenido" };
+            let mp_ver = cfg.active_mailpit_version().unwrap_or_else(|| "No instalado".to_string());
+            self.prefs_tab_mail.push(add_lbl(
+                "Mail Catcher integrado (Mailpit)",
+                20,
+                56,
+                320,
+                20,
+                self.fonts.heading,
+            ));
+            self.prefs_tab_mail.push(add_lbl(
+                &format!("Estado: {}   |   Versión: {}", mp_state, mp_ver),
+                0,
+                88,
+                480,
+                20,
+                self.fonts.body,
+            ));
+            self.prefs_tab_mail.push(add_lbl(
+                &format!("Servidor SMTP: 127.0.0.1:{}", cfg.mailpit_smtp_port()),
+                0,
+                118,
+                480,
+                20,
+                self.fonts.body,
+            ));
+            self.prefs_tab_mail.push(add_lbl(
+                &format!("Bandeja Web: http://127.0.0.1:{}", cfg.mailpit_ui_port()),
+                0,
+                144,
+                480,
+                20,
+                self.fonts.body,
+            ));
+            self.prefs_tab_mail.push(add_lbl(
+                "Al iniciar Mailpit, PiruWamp configura automáticamente SMTP, smtp_port y sendmail_path en php.ini.",
+                0,
+                178,
+                500,
+                36,
+                self.fonts.small,
+            ));
+            self.prefs_tab_mail.push(add_btn("Iniciar / Detener Mailpit", IDM_MAILPIT_TOGGLE, 20, 226, 176, 30, false));
+            self.prefs_tab_mail.push(add_btn("Abrir Bandeja Web", IDM_MAILPIT_WEB, 204, 226, 150, 30, false));
+            self.prefs_tab_mail.push(add_btn("Versiones de Mailpit", IDM_MAILPIT_VERSIONS, 362, 226, 158, 30, false));
+
+            add_btn("Cerrar", ID_LOC_CLOSE, 424, 374, 100, 28, false);
+
+            self.hwnd_settings = Some(hwnd);
+            self.sync_prefs_tab();
+        }
+    }
+
+    pub(super) unsafe fn sync_prefs_tab(&self) {
+        let show0 = if self.prefs_tab == 0 { SW_SHOW } else { SW_HIDE };
+        let show1 = if self.prefs_tab == 1 { SW_SHOW } else { SW_HIDE };
+        let show2 = if self.prefs_tab == 2 { SW_SHOW } else { SW_HIDE };
+        for &h in &self.prefs_tab_general {
+            let _ = ShowWindow(h, show0);
+        }
+        for &h in &self.prefs_tab_services {
+            let _ = ShowWindow(h, show1);
+        }
+        for &h in &self.prefs_tab_mail {
+            let _ = ShowWindow(h, show2);
         }
     }
 }

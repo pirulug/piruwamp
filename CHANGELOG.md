@@ -6,6 +6,7 @@ Todos los cambios relevantes de PiruWamp (Rust Edition) se documentan en este ar
 
 ### Cambiado
 
+- Rediseño completo de la ventana principal al estilo compacto tipo **Laragon** (`640x430`): cabecera con icono, `Menú ▾` desplegable y accesos rápidos (`h` hosts, `?` Acerca de, `⚙` Configuración), filas limpias para **Apache**, **MariaDB** y **Mailpit**, selector de sitios en línea, consola compacta y barra inferior de 5 acciones (**Iniciar Todo**, **Web**, **Base de Datos**, **Terminal**, **Root**), moviendo **Ubicaciones** a un diálogo dedicado.
 - Migracion completa de la interfaz grafica de `eframe` / `egui` a **Win32 nativo (`windows-rs` / `windows` 0.62)** con estilos de Windows 11 (Common Controls v6, `PerMonitorV2` DPI awareness, esquinas redondeadas DWM y tipografia `Segoe UI` / `Consolas`).
 - Actualizacion del sistema de bandeja del sistema (`TrayIconManager`) para despertar al bucle de mensajes Win32 directamente mediante `PostMessageW` (`WM_TRAY_WAKE`).
 - Configuracion de [build.rs](build.rs) y [app.manifest](app.manifest) para ejecutar PiruWamp siempre como usuario normal (`asInvoker`), sin auto-elevacion al iniciar; solo se solicita UAC bajo demanda (`--sync-hosts`) cuando es necesario modificar `drivers/etc/hosts`.
@@ -15,7 +16,7 @@ Todos los cambios relevantes de PiruWamp (Rust Edition) se documentan en este ar
 - Gestor de versiones con carga instantanea desde archivos locales (`.conf`) y actualizacion en linea en segundo plano unicamente al pulsar **Actualizar lista** (guardando los resultados en `etc/*.conf`).
 - Mejora visual y de UX en la interfaz: tarjeta de **Proyectos** en 2 filas equilibradas, indicador visual de pestaña activa, ventana principal y dialogos centrados, doble clic rapido en Extensiones/Versiones y acceso directo al selector de editor en **Ubicaciones**.
 - Integracion de **Mailpit** (`mailpit.exe`): servidor SMTP local (`127.0.0.1:1025`) y bandeja web (`http://127.0.0.1:8025`), gestor de versiones desde GitHub (`axllent/mailpit`) y configuracion automatica de `SMTP`, `smtp_port` y `sendmail_path` en `php.ini`.
-- Configuracion de puertos personalizada para **Apache** y **MariaDB** desde el menu **Sistema → Configurar Puertos**, con persistencia en `etc/config.conf` (`apache_port`, `mariadb_port`) y reinicio automatico de servicios.
+- Ventana de **Preferencias** con pestañas (**General**, **Servicios & Puertos** y **Mail Catcher**) accesible desde el botón `⚙` o `Menú ▾ → Sistema → Preferencias...`, incluyendo inicio automático de servicios (`auto_start_services`), carpeta `www`, rutas del sistema, editor, archivo `hosts`, puertos de Apache/MariaDB/Mailpit y control de Mailpit.
 - Soporte de **HTTPS local (`https://*.test` y `https://localhost`)** mediante certificados SSL autofirmados con `openssl.exe` y `mod_ssl` en Apache.
 - Gestion avanzada por proyecto: botones para **Abrir Carpeta**, **Terminal (con PHP activo en PATH)**, **VS Code**, **Abrir HTTPS**, **Backup SQL**, **Restaurar SQL** (`mariadb-dump` / `mariadb`) y **Eliminar Proyecto** (con opcion de borrar la base de datos).
 - Ventana de configuracion por proyecto (**Configurar**) para cambiar la subcarpeta `DocumentRoot` (ej. `public` para Laravel, `web` o raiz) con reinicio automatico de Apache.

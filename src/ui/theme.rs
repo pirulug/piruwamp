@@ -5,7 +5,7 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::{
     CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET,
-    DEFAULT_PITCH, FF_DONTCARE, FW_BOLD, FW_NORMAL, FW_SEMIBOLD, HBRUSH, HFONT, OUT_DEFAULT_PRECIS,
+    DEFAULT_PITCH, FF_DONTCARE, FW_NORMAL, FW_SEMIBOLD, HBRUSH, HFONT, OUT_DEFAULT_PRECIS,
 };
 use windows::core::PCWSTR;
 
@@ -16,7 +16,6 @@ pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 pub const BG_COLOR: u32 = rgb(248, 250, 252);
 pub const PANEL_COLOR: u32 = rgb(255, 255, 255);
 pub const ACCENT_COLOR: u32 = rgb(37, 99, 235);
-pub const ACCENT_SOFT: u32 = rgb(239, 246, 255);
 pub const SUCCESS_COLOR: u32 = rgb(22, 163, 74);
 pub const SUCCESS_SOFT: u32 = rgb(240, 253, 244);
 pub const TEXT_COLOR: u32 = rgb(15, 23, 42);
@@ -69,7 +68,6 @@ pub fn create_ui_font(height: i32, weight: u32, face: &str) -> HFONT {
 }
 
 pub struct UiFonts {
-    pub title: HFONT,
     pub heading: HFONT,
     pub body: HFONT,
     pub small: HFONT,
@@ -82,7 +80,6 @@ impl UiFonts {
     pub fn new() -> Self {
         unsafe {
             Self {
-                title: create_ui_font(-26, FW_BOLD.0, "Segoe UI"),
                 heading: create_ui_font(-16, FW_SEMIBOLD.0, "Segoe UI"),
                 body: create_ui_font(-14, FW_NORMAL.0, "Segoe UI"),
                 small: create_ui_font(-12, FW_NORMAL.0, "Segoe UI"),
