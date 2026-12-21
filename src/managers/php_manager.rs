@@ -479,6 +479,11 @@ impl PHPManager {
         let tmp_dir = config().tmp_path().join("imagick_dl");
         let _ = fs::create_dir_all(&tmp_dir);
 
+        // Priorizar URL configurada en etc/imagick.conf
+        let mut attempt_urls: Vec<(String, String, String)> = Vec::new();
+        if let Some((conf_ver, conf_url)) = Self::load_imagick_from_conf(&ver) {
+            attempt_urls.push((conf_ver, "conf".to_string(), conf_url));
+        }
         for imagick_ver in candidates {
             for compiler in &compilers {
                 for base in bases {
@@ -486,101 +491,108 @@ impl PHPManager {
                         "{}/{}/php_imagick-{}-{}-ts-{}-x64.zip",
                         base, imagick_ver, imagick_ver, ver, compiler
                     );
-                    logger().log(
-                        &format!(
-                            "Buscando Imagick {} para PHP {} ({})...",
-                            imagick_ver, ver, compiler
-                        ),
-                        "PHP",
-                    );
+                    if !attempt_urls.iter().any(|(_, _, u)| u == &url) {
+                        attempt_urls.push((imagick_ver.to_string(), (*compiler).to_string(), url));
+                    }
+                }
+            }
+        }
 
-                    let resp = match ureq::get(&url).set("User-Agent", "Mozilla/5.0").call() {
-                        Ok(r) => r,
-                        Err(_) => continue,
-                    };
+        for (imagick_ver, compiler, url) in attempt_urls {
+            logger().log(
+                &format!(
+                    "Buscando Imagick {} para PHP {} ({})...",
+                    imagick_ver, ver, compiler
+                ),
+                "PHP",
+            );
 
-                    let total_size: usize = resp
-                        .header("Content-Length")
-                        .and_then(|s| s.parse().ok())
-                        .unwrap_or(0);
+            let resp = match ureq::get(&url).set("User-Agent", "Mozilla/5.0").call() {
+                Ok(r) => r,
+                Err(_) => continue,
+            };
 
-                    let zip_path = tmp_dir.join("imagick.zip");
-                    let mut reader = resp.into_reader();
-                    let mut out_file = match fs::File::create(&zip_path) {
-                        Ok(f) => f,
-                        Err(_) => continue,
-                    };
+            let total_size: usize = resp
+                .header("Content-Length")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
 
-                    let mut buf = [0u8; 8192];
-                    let mut downloaded = 0usize;
-                    loop {
-                        match reader.read(&mut buf) {
-                            Ok(0) => break,
-                            Ok(n) => {
-                                if out_file.write_all(&buf[..n]).is_err() {
-                                    break;
-                                }
-                                downloaded += n;
-                                if total_size > 0 {
-                                    let pct = ((downloaded * 100) / total_size).min(100) as u8;
-                                    progress_cb(pct);
-                                }
-                            }
-                            Err(_) => break,
+            let zip_path = tmp_dir.join("imagick.zip");
+            let mut reader = resp.into_reader();
+            let mut out_file = match fs::File::create(&zip_path) {
+                Ok(f) => f,
+                Err(_) => continue,
+            };
+
+            let mut buf = [0u8; 8192];
+            let mut downloaded = 0usize;
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if out_file.write_all(&buf[..n]).is_err() {
+                            break;
+                        }
+                        downloaded += n;
+                        if total_size > 0 {
+                            let pct = ((downloaded * 100) / total_size).min(100) as u8;
+                            progress_cb(pct);
                         }
                     }
-                    drop(out_file);
+                    Err(_) => break,
+                }
+            }
+            drop(out_file);
 
-                    let extract_dir = tmp_dir.join("extracted");
-                    let _ = fs::remove_dir_all(&extract_dir);
-                    let _ = fs::create_dir_all(&extract_dir);
+            let extract_dir = tmp_dir.join("extracted");
+            let _ = fs::remove_dir_all(&extract_dir);
+            let _ = fs::create_dir_all(&extract_dir);
 
-                    if let Ok(zf) = fs::File::open(&zip_path) {
-                        if let Ok(mut archive) = zip::ZipArchive::new(zf) {
-                            if archive.extract(&extract_dir).is_ok() {
-                                let ext_dir = php_path.join("ext");
-                                let _ = fs::create_dir_all(&ext_dir);
-                                let dll_src = extract_dir.join("php_imagick.dll");
-                                if dll_src.exists() {
-                                    let _ = fs::copy(&dll_src, ext_dir.join("php_imagick.dll"));
-                                }
+            if let Ok(zf) = fs::File::open(&zip_path) {
+                if let Ok(mut archive) = zip::ZipArchive::new(zf) {
+                    if archive.extract(&extract_dir).is_ok() {
+                        let ext_dir = php_path.join("ext");
+                        let _ = fs::create_dir_all(&ext_dir);
+                        let dll_src = extract_dir.join("php_imagick.dll");
+                        if dll_src.exists() {
+                            let _ = fs::copy(&dll_src, ext_dir.join("php_imagick.dll"));
+                        }
 
-                                let apache_bin = config().apache_path().map(|p| p.join("bin"));
-                                if let Ok(entries) = fs::read_dir(&extract_dir) {
-                                    for entry in entries.flatten() {
-                                        let name = entry.file_name().to_string_lossy().to_string();
-                                        if (name.starts_with("CORE_RL_")
-                                            || name.starts_with("IM_MOD_RL_"))
-                                            && name.ends_with(".dll")
-                                        {
-                                            let _ = fs::copy(entry.path(), php_path.join(&name));
-                                            if let Some(ref abin) = apache_bin {
-                                                if abin.exists() {
-                                                    let _ = fs::copy(entry.path(), abin.join(&name));
-                                                }
-                                            }
+                        let apache_bin = config().apache_path().map(|p| p.join("bin"));
+                        if let Ok(entries) = fs::read_dir(&extract_dir) {
+                            for entry in entries.flatten() {
+                                let name = entry.file_name().to_string_lossy().to_string();
+                                if (name.starts_with("CORE_RL_")
+                                    || name.starts_with("IM_MOD_RL_"))
+                                    && name.ends_with(".dll")
+                                {
+                                    let _ = fs::copy(entry.path(), php_path.join(&name));
+                                    if let Some(ref abin) = apache_bin {
+                                        if abin.exists() {
+                                            let _ = fs::copy(entry.path(), abin.join(&name));
                                         }
                                     }
                                 }
-
-                                Self::add_extension("imagick");
-                                let mut exts = config().php_extensions();
-                                if !exts.iter().any(|e| e == "imagick") {
-                                    exts.push("imagick".to_string());
-                                    config().set_php_extensions(exts);
-                                }
-                                Self::sync_extensions(&config().php_extensions());
-                                let _ = fs::remove_dir_all(&tmp_dir);
-                                logger().log(
-                                    &format!(
-                                        "Imagick {} instalado y habilitado en PHP {} ({})",
-                                        imagick_ver, ver, compiler
-                                    ),
-                                    "PHP",
-                                );
-                                return true;
                             }
                         }
+
+                        Self::add_extension("imagick");
+                        let mut exts = config().php_extensions();
+                        if !exts.iter().any(|e| e == "imagick") {
+                            exts.push("imagick".to_string());
+                            config().set_php_extensions(exts);
+                        }
+                        Self::sync_extensions(&config().php_extensions());
+                        Self::save_imagick_to_conf(&ver, &imagick_ver, &url);
+                        let _ = fs::remove_dir_all(&tmp_dir);
+                        logger().log(
+                            &format!(
+                                "Imagick {} instalado y habilitado en PHP {} ({})",
+                                imagick_ver, ver, compiler
+                            ),
+                            "PHP",
+                        );
+                        return true;
                     }
                 }
             }
@@ -592,6 +604,69 @@ impl PHPManager {
             "PHP",
         );
         false
+    }
+
+    pub fn parse_imagick_conf(raw: &str, major_minor: &str) -> Option<(String, String)> {
+        let mut version = String::new();
+        let target_key = format!("php-{}", major_minor);
+        let mut matched_url = None;
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
+                continue;
+            }
+            if let Some((k, v)) = trimmed.split_once('=') {
+                let key = k.trim();
+                let val = v.trim();
+                if key == "version" && !val.is_empty() {
+                    version = val.to_string();
+                } else if key == target_key && !val.is_empty() {
+                    matched_url = Some(val.to_string());
+                }
+            }
+        }
+        matched_url.map(|u| {
+            let ver = if version.is_empty() {
+                "conf".to_string()
+            } else {
+                version
+            };
+            (ver, u)
+        })
+    }
+
+    fn load_imagick_from_conf(major_minor: &str) -> Option<(String, String)> {
+        let conf_path = config().wamp_root.join("etc").join("imagick.conf");
+        let raw = fs::read_to_string(conf_path).ok()?;
+        Self::parse_imagick_conf(&raw, major_minor)
+    }
+
+    fn save_imagick_to_conf(major_minor: &str, imagick_ver: &str, url: &str) {
+        let conf_path = config().wamp_root.join("etc").join("imagick.conf");
+        let mut entries: std::collections::BTreeMap<String, String> =
+            std::collections::BTreeMap::new();
+        let mut version = imagick_ver.to_string();
+        if let Ok(raw) = fs::read_to_string(&conf_path) {
+            for line in raw.lines() {
+                if let Some((k, v)) = line.trim().split_once('=') {
+                    let key = k.trim().to_string();
+                    let val = v.trim().to_string();
+                    if key == "version" {
+                        if version == "conf" && !val.is_empty() {
+                            version = val;
+                        }
+                    } else if !key.is_empty() && !val.is_empty() {
+                        entries.insert(key, val);
+                    }
+                }
+            }
+        }
+        entries.insert(format!("php-{}", major_minor), url.to_string());
+        let mut out = format!("version = {}\n", version);
+        for (k, v) in entries {
+            out.push_str(&format!("{} = {}\n", k, v));
+        }
+        let _ = fs::write(conf_path, out);
     }
 
     pub fn imagick_compiler_candidates(php_ver_name: &str, major_minor: &str) -> Vec<&'static str> {
@@ -680,5 +755,14 @@ mod tests {
         assert_eq!(PHPManager::imagick_compiler_candidates("php-8.5.13", "8.5")[0], "vs17");
         assert_eq!(PHPManager::imagick_compiler_candidates("php-8.3.10", "8.3")[0], "vs16");
         assert_eq!(PHPManager::imagick_compiler_candidates("php-7.4.33", "7.4")[0], "vc15");
+    }
+
+    #[test]
+    fn test_parse_imagick_conf() {
+        let raw = "version = 3.8.1\nphp-8.6 = https://downloads.php.net/~windows/pecl/releases/imagick/3.8.1/php_imagick-3.8.1-8.6-ts-vs18-x64.zip\n";
+        let (v, u) = PHPManager::parse_imagick_conf(raw, "8.6").expect("should match 8.6");
+        assert_eq!(v, "3.8.1");
+        assert!(u.ends_with("php_imagick-3.8.1-8.6-ts-vs18-x64.zip"));
+        assert!(PHPManager::parse_imagick_conf(raw, "8.1").is_none());
     }
 }
