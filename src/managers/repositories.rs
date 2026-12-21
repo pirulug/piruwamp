@@ -18,6 +18,8 @@ pub enum ComponentKind {
     Apache,
     Php,
     MariaDb,
+    PostgreSql,
+    Redis,
     PhpMyAdmin,
     Mailpit,
 }
@@ -28,6 +30,8 @@ impl ComponentKind {
             ComponentKind::Apache => "apache.conf",
             ComponentKind::Php => "php.conf",
             ComponentKind::MariaDb => "mariadb.conf",
+            ComponentKind::PostgreSql => "postgresql.conf",
+            ComponentKind::Redis => "redis.conf",
             ComponentKind::PhpMyAdmin => "phpmyadmin.conf",
             ComponentKind::Mailpit => "mailpit.conf",
         }
@@ -38,6 +42,8 @@ impl ComponentKind {
             ComponentKind::Apache => config().bin_apache_path(),
             ComponentKind::Php => config().bin_php_path(),
             ComponentKind::MariaDb => config().bin_mariadb_path(),
+            ComponentKind::PostgreSql => config().bin_postgresql_path(),
+            ComponentKind::Redis => config().bin_redis_path(),
             ComponentKind::PhpMyAdmin => config().bin_phpmyadmin_path(),
             ComponentKind::Mailpit => config().bin_mailpit_path(),
         }
@@ -51,6 +57,8 @@ impl ComponentKind {
             ComponentKind::Apache => dir.join("bin").join("httpd.exe").exists(),
             ComponentKind::Php => dir.join("php.exe").exists(),
             ComponentKind::MariaDb => dir.join("bin").join("mysqld.exe").exists(),
+            ComponentKind::PostgreSql => dir.join("bin").join("postgres.exe").exists(),
+            ComponentKind::Redis => dir.join("redis-server.exe").exists(),
             ComponentKind::PhpMyAdmin => dir.join("index.php").exists(),
             ComponentKind::Mailpit => dir.join("mailpit.exe").exists(),
         }
@@ -86,6 +94,8 @@ impl Repository {
             ComponentKind::Php => Self::fetch_php_versions_from_api(),
             ComponentKind::Apache => Self::fetch_apache_versions_from_api(),
             ComponentKind::MariaDb => Self::fetch_mariadb_versions_from_api(),
+            ComponentKind::PostgreSql => Self::fetch_postgresql_versions_from_api(),
+            ComponentKind::Redis => Self::fetch_redis_versions_from_api(),
             ComponentKind::PhpMyAdmin => Self::fetch_phpmyadmin_versions_from_api(),
             ComponentKind::Mailpit => Self::fetch_mailpit_versions_from_api(),
         };
@@ -445,6 +455,83 @@ impl Repository {
         None
     }
 
+    pub fn parse_redis_releases_json(json: &Value) -> BTreeMap<String, String> {
+        let mut versions = BTreeMap::new();
+        let Some(arr) = json.as_array() else {
+            return versions;
+        };
+        for rel in arr.iter().take(10) {
+            let Some(tag) = rel.get("tag_name").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let Some(assets) = rel.get("assets").and_then(|v| v.as_array()) else {
+                continue;
+            };
+            for asset in assets {
+                let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let lower = name.to_lowercase();
+                if lower.contains("windows")
+                    && lower.contains("x64")
+                    && lower.ends_with(".zip")
+                    && !lower.contains("cygwin")
+                {
+                    if let Some(url) = asset.get("browser_download_url").and_then(|v| v.as_str()) {
+                        let clean_tag = tag.trim_start_matches('v');
+                        versions.insert(format!("redis-{}", clean_tag), url.to_string());
+                        break;
+                    }
+                }
+            }
+        }
+        versions
+    }
+
+    fn fetch_redis_versions_from_api() -> Option<BTreeMap<String, String>> {
+        let resp = ureq::get("https://api.github.com/repos/redis-windows/redis-windows/releases?per_page=8")
+            .set("User-Agent", "PiruWamp/1.0")
+            .call()
+            .ok()?;
+        let body = resp.into_string().ok()?;
+        let json: Value = serde_json::from_str(&body).ok()?;
+        let versions = Self::parse_redis_releases_json(&json);
+        if versions.is_empty() { None } else { Some(versions) }
+    }
+
+    fn fetch_postgresql_versions_from_api() -> Option<BTreeMap<String, String>> {
+        let mut versions = BTreeMap::new();
+        if let Ok(resp) = ureq::get("https://www.enterprisedb.com/download-postgresql-binaries")
+            .set("User-Agent", "Mozilla/5.0")
+            .call()
+        {
+            if let Ok(html) = resp.into_string() {
+                let re = Regex::new(
+                    r#"https://get\.enterprisedb\.com/postgresql/postgresql-(\d+\.\d+)-\d+-windows-x64-binaries\.zip"#,
+                )
+                .unwrap();
+                for cap in re.captures_iter(&html) {
+                    let full = cap[0].to_string();
+                    let ver = cap[1].to_string();
+                    versions.insert(format!("postgresql-{}", ver), full);
+                }
+            }
+        }
+        if versions.is_empty() {
+            versions.insert(
+                "postgresql-17.2".to_string(),
+                "https://get.enterprisedb.com/postgresql/postgresql-17.2-1-windows-x64-binaries.zip".to_string(),
+            );
+            versions.insert(
+                "postgresql-16.6".to_string(),
+                "https://get.enterprisedb.com/postgresql/postgresql-16.6-1-windows-x64-binaries.zip".to_string(),
+            );
+            versions.insert(
+                "postgresql-15.10".to_string(),
+                "https://get.enterprisedb.com/postgresql/postgresql-15.10-1-windows-x64-binaries.zip".to_string(),
+            );
+        }
+        Some(versions)
+    }
+
     pub fn parse_mailpit_releases_json(json: &Value) -> BTreeMap<String, String> {
         let mut versions = BTreeMap::new();
         if let Some(arr) = json.as_array() {
@@ -494,11 +581,25 @@ impl Repository {
         url: &str,
         progress_cb: F,
     ) -> bool {
+        Self::download_and_install_with_status(kind, version_name, url, |pct, _msg| {
+            progress_cb(pct);
+        })
+    }
+
+    pub fn download_and_install_with_status<F: Fn(u8, &str)>(
+        kind: ComponentKind,
+        version_name: &str,
+        url: &str,
+        status_cb: F,
+    ) -> bool {
         logger().log(&format!("Iniciando descarga de {}...", version_name), "Repo");
+        status_cb(2, &format!("Conectando con el servidor para {}...", version_name));
+
         let target_dir = kind.bin_dir().join(version_name);
         let tmp_dir = config().tmp_path().join(format!("repo_dl_{}", version_name));
         let _ = fs::remove_dir_all(&tmp_dir);
         if fs::create_dir_all(&tmp_dir).is_err() {
+            status_cb(0, "Error creando carpeta temporal de descarga.");
             return false;
         }
 
@@ -521,16 +622,21 @@ impl Repository {
                     String::new()
                 };
                 if !archive_url.is_empty() {
+                    status_cb(3, &format!("Buscando {} en archivo historico...", version_name));
                     match call_url(&archive_url) {
                         Ok(r) => r,
                         Err(e) => {
-                            logger().log(&format!("Error descargando {}: {}", version_name, e), "Repo");
+                            let msg = format!("Error descargando {}: {}", version_name, e);
+                            logger().log(&msg, "Repo");
+                            status_cb(0, &msg);
                             let _ = fs::remove_dir_all(&tmp_dir);
                             return false;
                         }
                     }
                 } else {
-                    logger().log(&format!("Error descargando {}: {}", version_name, first_err), "Repo");
+                    let msg = format!("Error descargando {}: {}", version_name, first_err);
+                    logger().log(&msg, "Repo");
+                    status_cb(0, &msg);
                     let _ = fs::remove_dir_all(&tmp_dir);
                     return false;
                 }
@@ -539,10 +645,9 @@ impl Repository {
 
         let content_type = resp.header("Content-Type").unwrap_or("").to_lowercase();
         if content_type.contains("text/html") {
-            logger().log(
-                &format!("Error: El servidor devolvio HTML para {} ({})", version_name, url),
-                "Repo",
-            );
+            let msg = format!("Error: El servidor devolvio HTML para {}", version_name);
+            logger().log(&format!("{} ({})", msg, url), "Repo");
+            status_cb(0, &msg);
             let _ = fs::remove_dir_all(&tmp_dir);
             return false;
         }
@@ -557,30 +662,53 @@ impl Repository {
         let mut out_file = match fs::File::create(&zip_path) {
             Ok(f) => f,
             Err(e) => {
-                logger().log(&format!("Error creando archivo temporal: {}", e), "Repo");
+                let msg = format!("Error creando archivo temporal: {}", e);
+                logger().log(&msg, "Repo");
+                status_cb(0, &msg);
                 let _ = fs::remove_dir_all(&tmp_dir);
                 return false;
             }
         };
 
-        let mut buf = [0u8; 8192];
+        let mut buf = [0u8; 16384];
         let mut downloaded = 0usize;
+        let mut last_report = 0usize;
         loop {
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
                     if out_file.write_all(&buf[..n]).is_err() {
+                        status_cb(0, "Error escribiendo archivo descargado en disco.");
                         let _ = fs::remove_dir_all(&tmp_dir);
                         return false;
                     }
                     downloaded += n;
-                    if total_size > 0 {
-                        let pct = ((downloaded * 100) / total_size).min(100) as u8;
-                        progress_cb(pct);
+                    if downloaded - last_report >= 262_144 || (total_size > 0 && downloaded >= total_size) {
+                        last_report = downloaded;
+                        let dl_mb = downloaded as f64 / (1024.0 * 1024.0);
+                        if total_size > 0 {
+                            let tot_mb = total_size as f64 / (1024.0 * 1024.0);
+                            let raw_pct = ((downloaded * 100) / total_size).min(100);
+                            let bar_pct = (5 + (raw_pct * 65) / 100).min(70) as u8;
+                            status_cb(
+                                bar_pct,
+                                &format!(
+                                    "Descargando {}: {:.1} / {:.1} MB ({}%)",
+                                    version_name, dl_mb, tot_mb, raw_pct
+                                ),
+                            );
+                        } else {
+                            status_cb(
+                                35,
+                                &format!("Descargando {}: {:.1} MB...", version_name, dl_mb),
+                            );
+                        }
                     }
                 }
                 Err(e) => {
-                    logger().log(&format!("Error leyendo stream de {}: {}", version_name, e), "Repo");
+                    let msg = format!("Error leyendo stream de {}: {}", version_name, e);
+                    logger().log(&msg, "Repo");
+                    status_cb(0, &msg);
                     let _ = fs::remove_dir_all(&tmp_dir);
                     return false;
                 }
@@ -589,13 +717,16 @@ impl Repository {
         drop(out_file);
 
         logger().log(&format!("Extrayendo {}...", version_name), "Repo");
+        status_cb(72, &format!("Extrayendo {}...", version_name));
         let extract_dir = tmp_dir.join("extracted");
         let _ = fs::create_dir_all(&extract_dir);
 
         let zf = match fs::File::open(&zip_path) {
             Ok(f) => f,
             Err(e) => {
-                logger().log(&format!("Error abriendo zip {}: {}", version_name, e), "Repo");
+                let msg = format!("Error abriendo zip {}: {}", version_name, e);
+                logger().log(&msg, "Repo");
+                status_cb(0, &msg);
                 let _ = fs::remove_dir_all(&tmp_dir);
                 return false;
             }
@@ -603,24 +734,64 @@ impl Repository {
         let mut archive = match zip::ZipArchive::new(zf) {
             Ok(a) => a,
             Err(e) => {
-                logger().log(&format!("Archivo zip invalido {}: {}", version_name, e), "Repo");
+                let msg = format!("Archivo zip invalido {}: {}", version_name, e);
+                logger().log(&msg, "Repo");
+                status_cb(0, &msg);
                 let _ = fs::remove_dir_all(&tmp_dir);
                 return false;
             }
         };
 
-        if let Err(e) = archive.extract(&extract_dir) {
-            logger().log(&format!("Error extrayendo {}: {}", version_name, e), "Repo");
-            let _ = fs::remove_dir_all(&tmp_dir);
-            return false;
+        let total_entries = archive.len().max(1);
+        for i in 0..archive.len() {
+            let mut file = match archive.by_index(i) {
+                Ok(f) => f,
+                Err(e) => {
+                    let msg = format!("Error extrayendo {}: {}", version_name, e);
+                    logger().log(&msg, "Repo");
+                    status_cb(0, &msg);
+                    let _ = fs::remove_dir_all(&tmp_dir);
+                    return false;
+                }
+            };
+            let Some(rel_path) = file.enclosed_name().map(|p| p.to_path_buf()) else {
+                continue;
+            };
+            let out_path = extract_dir.join(rel_path);
+            if file.is_dir() {
+                let _ = fs::create_dir_all(&out_path);
+            } else {
+                if let Some(parent) = out_path.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                if let Ok(mut out_f) = fs::File::create(&out_path) {
+                    if std::io::copy(&mut file, &mut out_f).is_err() {
+                        let msg = format!("Error escribiendo archivo extraido de {}", version_name);
+                        logger().log(&msg, "Repo");
+                        status_cb(0, &msg);
+                        let _ = fs::remove_dir_all(&tmp_dir);
+                        return false;
+                    }
+                }
+            }
+            if i % 15 == 0 || i + 1 == total_entries {
+                let pct = (72 + ((i + 1) * 20) / total_entries).min(92) as u8;
+                status_cb(
+                    pct,
+                    &format!("Extrayendo {}: {}/{} archivos...", version_name, i + 1, total_entries),
+                );
+            }
         }
 
+        status_cb(94, &format!("Instalando y configurando {}...", version_name));
         let source_dir = Self::resolve_extracted_root(kind, &extract_dir);
         if target_dir.exists() {
             let _ = fs::remove_dir_all(&target_dir);
         }
         if let Err(e) = copy_dir_all(&source_dir, &target_dir) {
-            logger().log(&format!("Error moviendo archivos de {}: {}", version_name, e), "Repo");
+            let msg = format!("Error moviendo archivos de {}: {}", version_name, e);
+            logger().log(&msg, "Repo");
+            status_cb(0, &msg);
             let _ = fs::remove_dir_all(&tmp_dir);
             return false;
         }
@@ -636,10 +807,12 @@ impl Repository {
         }
 
         if kind == ComponentKind::Php {
+            crate::managers::php_manager::PHPManager::configure_php_dir(&target_dir);
             Self::replace_older_php_in_same_branch(version_name);
         }
 
         let _ = fs::remove_dir_all(&tmp_dir);
+        status_cb(100, &format!("{} instalado correctamente.", version_name));
         logger().log(
             &format!("{} instalado correctamente en {}", version_name, target_dir.display()),
             "Repo",
@@ -719,6 +892,24 @@ impl Repository {
                     if kind == ComponentKind::PhpMyAdmin {
                         for p in items {
                             if p.is_dir() && p.join("index.php").exists() {
+                                return p;
+                            }
+                        }
+                    }
+                }
+            }
+            ComponentKind::PostgreSql => {
+                let pgsql = extract_dir.join("pgsql");
+                if pgsql.is_dir() {
+                    return pgsql;
+                }
+            }
+            ComponentKind::Redis => {
+                if !extract_dir.join("redis-server.exe").exists() {
+                    if let Ok(entries) = fs::read_dir(extract_dir) {
+                        for entry in entries.flatten() {
+                            let p = entry.path();
+                            if p.is_dir() && p.join("redis-server.exe").exists() {
                                 return p;
                             }
                         }
@@ -879,6 +1070,22 @@ impl Repository {
         copy_dir_all(&source_dir, &dest_dir)
             .map_err(|e| format!("Error instalando tema en {}: {}", dest_dir.display(), e))?;
 
+        // Compatibilidad de layout para phpMyAdmin 6.0 (--navigation-width)
+        if pma_path.join("public").join("themes").exists() {
+            let theme_css = dest_dir.join("css").join("theme.css");
+            if let Ok(mut css) = fs::read_to_string(&theme_css) {
+                if !css.contains("PiruWamp phpMyAdmin 6.0") {
+                    css.push_str(
+                        "\n/* PiruWamp phpMyAdmin 6.0 layout compatibility */\n\
+                         :root { --navigation-width: 240px; }\n\
+                         body { margin-left: var(--navigation-width, 240px) !important; }\n\
+                         #pma_navigation { width: var(--navigation-width, 240px) !important; }\n",
+                    );
+                    let _ = fs::write(&theme_css, css);
+                }
+            }
+        }
+
         let _ = fs::remove_dir_all(&tmp_dir);
 
         let config_file = pma_path.join("config.inc.php");
@@ -904,7 +1111,8 @@ impl Repository {
         let re = Regex::new(r"\$cfg\['ThemeDefault'\]\s*=\s*'[^']*';").unwrap();
         let replacement = format!("$cfg['ThemeDefault'] = '{}';", theme_name);
         if re.is_match(raw) {
-            re.replace_all(raw, replacement.as_str()).to_string()
+            re.replace_all(raw, regex::NoExpand(replacement.as_str()))
+                .to_string()
         } else {
             let mut out = raw.to_string();
             if !out.ends_with('\n') {
@@ -1004,11 +1212,35 @@ mod tests {
     }
 
     #[test]
+    fn test_set_phpmyadmin_theme_default_preserves_cfg_var() {
+        let existing = "$cfg['ThemeDefault'] = 'pmahomme';\n";
+        let out = Repository::set_phpmyadmin_theme_default(existing, "pirulug");
+        assert_eq!(out, "$cfg['ThemeDefault'] = 'pirulug';\n");
+    }
+
+    #[test]
     fn test_php_branch() {
         assert_eq!(Repository::php_branch("php-8.5.13").as_deref(), Some("8.5"));
         assert_eq!(Repository::php_branch("php-8.5.12").as_deref(), Some("8.5"));
         assert_eq!(Repository::php_branch("php-8.6.0").as_deref(), Some("8.6"));
         assert_eq!(Repository::php_branch("php-7.4.33").as_deref(), Some("7.4"));
+    }
+
+    #[test]
+    fn test_parse_redis_releases_json() {
+        let sample = serde_json::json!([
+            {
+                "tag_name": "8.12.2",
+                "assets": [
+                    {
+                        "name": "Redis-8.12.2-Windows-x64-msys2-with-Service.zip",
+                        "browser_download_url": "https://github.com/redis-windows/redis-windows/releases/download/8.12.2/Redis-8.12.2-Windows-x64-msys2-with-Service.zip"
+                    }
+                ]
+            }
+        ]);
+        let parsed = Repository::parse_redis_releases_json(&sample);
+        assert!(parsed.contains_key("redis-8.12.2"));
     }
 
     #[test]

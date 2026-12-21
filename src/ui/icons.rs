@@ -36,6 +36,8 @@ pub struct UiIcons {
     pub ico_db_off: HICON,
     pub ico_mail_on: HICON,
     pub ico_mail_off: HICON,
+    pub ico_redis_on: HICON,
+    pub ico_redis_off: HICON,
 }
 
 impl UiIcons {
@@ -54,6 +56,7 @@ impl UiIcons {
         let svg_hosts = include_str!("../../assets/icons/file-text.svg");
         let svg_help = include_str!("../../assets/icons/help-circle.svg");
         let svg_settings = include_str!("../../assets/icons/settings.svg");
+        let svg_zap = include_str!("../../assets/icons/zap.svg");
 
         Self {
             iml_play: make_imagelist(svg_play, "#16a34a", 16),
@@ -77,6 +80,8 @@ impl UiIcons {
             ico_db_off: render_svg_hicon(svg_db, "#64748b", 18),
             ico_mail_on: render_svg_hicon(svg_mail, "#16a34a", 18),
             ico_mail_off: render_svg_hicon(svg_mail, "#64748b", 18),
+            ico_redis_on: render_svg_hicon(svg_zap, "#16a34a", 18),
+            ico_redis_off: render_svg_hicon(svg_zap, "#64748b", 18),
         }
     }
 

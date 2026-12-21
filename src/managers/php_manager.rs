@@ -15,15 +15,27 @@ impl PHPManager {
             Some(p) => p,
             None => return,
         };
+        Self::configure_php_dir(&php_path);
+    }
+
+    pub fn configure_php_dir(php_path: &Path) {
         let php_ini_path = php_path.join("php.ini");
         if !php_ini_path.exists() {
             let php_dev = php_path.join("php.ini-development");
-            if php_dev.exists() {
-                if let Err(e) = fs::copy(&php_dev, &php_ini_path) {
+            let php_prod = php_path.join("php.ini-production");
+            let src = if php_dev.exists() {
+                Some(php_dev)
+            } else if php_prod.exists() {
+                Some(php_prod)
+            } else {
+                None
+            };
+            if let Some(tpl) = src {
+                if let Err(e) = fs::copy(&tpl, &php_ini_path) {
                     logger().log(&format!("Error creando php.ini: {}", e), "PHP");
                     return;
                 }
-                logger().log("php.ini creado desde php.ini-development", "PHP");
+                logger().log("php.ini creado desde plantilla oficial", "PHP");
             } else {
                 return;
             }
@@ -153,11 +165,13 @@ impl PHPManager {
         }
         logger().log("php.ini actualizado (extension_dir, OPcache desactivado y rendimiento)", "PHP");
 
-        let mut active_exts = config().php_extensions();
-        if active_exts.is_empty() {
-            active_exts = DEFAULT_EXTENSIONS.iter().map(|s| s.to_string()).collect();
+        let mut active_exts: Vec<String> = config().php_extensions();
+        for &def in DEFAULT_EXTENSIONS {
+            if !active_exts.iter().any(|e| e.eq_ignore_ascii_case(def)) {
+                active_exts.push(def.to_string());
+            }
         }
-        Self::sync_extensions(&active_exts);
+        Self::sync_extensions_for_dir(php_path, &active_exts);
     }
 
     pub fn get_php_limits() -> (i32, i32) {
@@ -358,13 +372,17 @@ impl PHPManager {
     }
 
     pub fn sync_extensions(enabled_extensions: &[String]) {
-        let php_ini = match config().php_ini() {
-            Some(p) if p.exists() => p,
-            _ => return,
-        };
-        if enabled_extensions.is_empty() {
+        if let Some(php_path) = config().php_path() {
+            Self::sync_extensions_for_dir(&php_path, enabled_extensions);
+        }
+    }
+
+    pub fn sync_extensions_for_dir(php_path: &Path, enabled_extensions: &[String]) {
+        let php_ini = php_path.join("php.ini");
+        if !php_ini.exists() || enabled_extensions.is_empty() {
             return;
         }
+        let ext_dir = php_path.join("ext");
 
         let content = match fs::read_to_string(&php_ini) {
             Ok(c) => c,
@@ -375,6 +393,11 @@ impl PHPManager {
             .iter()
             .map(|s| s.as_str())
             .filter(|s| *s != "iconv")
+            .filter(|s| {
+                // Solo habilitar si existe su DLL en ext/ (evita errores de arranque con imagick en PHP recien instalado)
+                let clean = s.trim_start_matches("php_").trim_end_matches(".dll");
+                ext_dir.join(format!("php_{}.dll", clean)).exists()
+            })
             .collect();
 
         let re_ext = Regex::new(r"^(;)?extension\s*=\s*([^; \t\r\n]+)").unwrap();

@@ -934,6 +934,8 @@ impl PiruWampApp {
             ComponentKind::Apache => "Gestor de Versiones de Apache",
             ComponentKind::Php => "Gestor de Versiones de PHP",
             ComponentKind::MariaDb => "Gestor de Versiones de MariaDB",
+            ComponentKind::PostgreSql => "Gestor de Versiones de PostgreSQL",
+            ComponentKind::Redis => "Gestor de Versiones de Redis",
             ComponentKind::PhpMyAdmin => "Gestor de Versiones de phpMyAdmin",
             ComponentKind::Mailpit => "Gestor de Versiones de Mailpit",
         };
@@ -1036,6 +1038,24 @@ impl PiruWampApp {
             .unwrap_or_default();
             let _ = SendMessageW(pb, PBM_SETRANGE32, Some(WPARAM(0)), Some(LPARAM(100)));
 
+            let lbl_cls_st = to_wide("STATIC");
+            let st_repo = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                PCWSTR(lbl_cls_st.as_ptr()),
+                PCWSTR(to_wide("Listo. Selecciona una version para instalar, actualizar o activar.").as_ptr()),
+                WS_CHILD | WS_VISIBLE,
+                14,
+                278,
+                480,
+                18,
+                Some(hwnd),
+                Some(HMENU(ID_REPO_STATUS as _)),
+                Some(hinstance),
+                None,
+            )
+            .unwrap_or_default();
+            let _ = PostMessageW(Some(st_repo), WM_SETFONT, WPARAM(self.fonts.small.0 as usize), LPARAM(1));
+
             if kind == ComponentKind::Php {
                 let (up, mem) = PHPManager::get_php_limits();
                 let lbl_cls = to_wide("STATIC");
@@ -1045,7 +1065,7 @@ impl PiruWampApp {
                     PCWSTR(to_wide("upload_max (MB):").as_ptr()),
                     WS_CHILD | WS_VISIBLE,
                     14,
-                    290,
+                    308,
                     120,
                     20,
                     Some(hwnd),
@@ -1063,7 +1083,7 @@ impl PiruWampApp {
                     PCWSTR(to_wide(&up.to_string()).as_ptr()),
                     WS_CHILD | WS_VISIBLE | WS_TABSTOP,
                     136,
-                    288,
+                    306,
                     70,
                     24,
                     Some(hwnd),
@@ -1080,7 +1100,7 @@ impl PiruWampApp {
                     PCWSTR(to_wide("memory_limit (MB):").as_ptr()),
                     WS_CHILD | WS_VISIBLE,
                     220,
-                    290,
+                    308,
                     126,
                     20,
                     Some(hwnd),
@@ -1097,7 +1117,7 @@ impl PiruWampApp {
                     PCWSTR(to_wide(&mem.to_string()).as_ptr()),
                     WS_CHILD | WS_VISIBLE | WS_TABSTOP,
                     350,
-                    288,
+                    306,
                     70,
                     24,
                     Some(hwnd),
@@ -1114,7 +1134,7 @@ impl PiruWampApp {
                     PCWSTR(to_wide("Guardar Limites").as_ptr()),
                     WS_CHILD | WS_VISIBLE | WS_TABSTOP,
                     14,
-                    326,
+                    344,
                     140,
                     28,
                     Some(hwnd),
@@ -1139,7 +1159,7 @@ impl PiruWampApp {
                     ),
                     WS_CHILD | WS_VISIBLE | WS_TABSTOP,
                     168,
-                    326,
+                    344,
                     180,
                     28,
                     Some(hwnd),
@@ -1170,6 +1190,8 @@ impl PiruWampApp {
             ComponentKind::Apache => config().active_apache_version(),
             ComponentKind::Php => config().active_php_version(),
             ComponentKind::MariaDb => config().active_mariadb_version(),
+            ComponentKind::PostgreSql => config().active_postgresql_version(),
+            ComponentKind::Redis => config().active_redis_version(),
             ComponentKind::PhpMyAdmin => config().active_phpmyadmin_version(),
             ComponentKind::Mailpit => config().active_mailpit_version(),
         };
@@ -1264,15 +1286,22 @@ impl PiruWampApp {
                 for (name, url) in available {
                     let is_inst = installed.contains(&name);
                     let is_act = active.as_deref() == Some(name.as_str());
-                    let tag = if is_act {
-                        "[Activo]"
+                    let is_pma_snapshot = kind == ComponentKind::PhpMyAdmin
+                        && name.to_lowercase().contains("snapshot")
+                        && !url.is_empty();
+                    let (tag, push_inst, push_act) = if is_pma_snapshot && is_act {
+                        ("[Activo - Actualizar Snapshot]", false, false)
+                    } else if is_pma_snapshot && is_inst {
+                        ("[Instalado - Actualizar Snapshot]", false, false)
+                    } else if is_act {
+                        ("[Activo]", is_inst, is_act)
                     } else if is_inst {
-                        "[Instalado]"
+                        ("[Instalado]", is_inst, is_act)
                     } else {
-                        "[Disponible]"
+                        ("[Disponible]", is_inst, is_act)
                     };
                     let line = format!("{}  {}", name, tag);
-                    self.repo_items.push((name, url, is_inst, is_act));
+                    self.repo_items.push((name, url, push_inst, push_act));
                     let w = to_wide(&line);
                     let _ = SendMessageW(lb, LB_ADDSTRING, None, Some(LPARAM(w.as_ptr() as isize)));
                 }
@@ -1657,21 +1686,27 @@ impl PiruWampApp {
             self.prefs_tab_services.push(add_lbl("MariaDB / MySQL:", 24, 132, 130, 20, self.fonts.body));
             self.prefs_tab_services.push(add_num_edit(cfg.mariadb_port(), ID_PREF_MARIADB_PORT, 160, 128, 86));
 
-            self.prefs_tab_services.push(add_lbl("Mailpit SMTP:", 24, 172, 130, 20, self.fonts.body));
-            self.prefs_tab_services.push(add_num_edit(cfg.mailpit_smtp_port(), ID_PREF_MAILPIT_SMTP, 160, 168, 86));
-            self.prefs_tab_services.push(add_lbl("Web UI:", 260, 172, 60, 20, self.fonts.body));
-            self.prefs_tab_services.push(add_num_edit(cfg.mailpit_ui_port(), ID_PREF_MAILPIT_UI, 326, 168, 86));
+            self.prefs_tab_services.push(add_lbl("PostgreSQL:", 260, 132, 84, 20, self.fonts.body));
+            self.prefs_tab_services.push(add_num_edit(cfg.postgresql_port(), ID_PREF_POSTGRES_PORT, 350, 128, 86));
+
+            self.prefs_tab_services.push(add_lbl("Redis:", 24, 172, 130, 20, self.fonts.body));
+            self.prefs_tab_services.push(add_num_edit(cfg.redis_port(), ID_PREF_REDIS_PORT, 160, 168, 86));
+
+            self.prefs_tab_services.push(add_lbl("Mailpit SMTP:", 24, 212, 130, 20, self.fonts.body));
+            self.prefs_tab_services.push(add_num_edit(cfg.mailpit_smtp_port(), ID_PREF_MAILPIT_SMTP, 160, 208, 86));
+            self.prefs_tab_services.push(add_lbl("Web UI:", 260, 212, 60, 20, self.fonts.body));
+            self.prefs_tab_services.push(add_num_edit(cfg.mailpit_ui_port(), ID_PREF_MAILPIT_UI, 326, 208, 86));
 
             self.prefs_tab_services.push(add_lbl(
                 "Nota: Si algún servicio está activo, se reiniciará automáticamente para aplicar los cambios.",
-                0,
-                216,
+                20,
+                252,
                 500,
                 36,
                 self.fonts.small,
             ));
-            self.prefs_tab_services.push(add_btn("Guardar y Aplicar Puertos", ID_PREF_PORTS_SAVE, 20, 264, 196, 30, false));
-            self.prefs_tab_services.push(add_btn("Restaurar por defecto", ID_PREF_PORTS_RESET, 224, 264, 164, 30, false));
+            self.prefs_tab_services.push(add_btn("Guardar y Aplicar Puertos", ID_PREF_PORTS_SAVE, 20, 296, 196, 30, false));
+            self.prefs_tab_services.push(add_btn("Restaurar por defecto", ID_PREF_PORTS_RESET, 224, 296, 164, 30, false));
 
             // --- Tab 2: Mail Catcher (Mailpit) ---
             let mp_state = if self.mailpit.is_running() { "Activo" } else { "Detenido" };

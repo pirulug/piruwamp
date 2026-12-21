@@ -51,6 +51,8 @@ use crate::managers::vhost::VHostManager;
 use crate::services::apache::ApacheService;
 use crate::services::mailpit::MailpitService;
 use crate::services::mariadb::MariaDBService;
+use crate::services::postgresql::PostgreSQLService;
+use crate::services::redis::RedisService;
 use crate::ui::icons::UiIcons;
 use crate::ui::ids::*;
 use crate::ui::theme::{
@@ -68,14 +70,18 @@ pub struct PiruWampApp {
 
     pub(super) apache: Arc<ApacheService>,
     pub(super) mariadb: Arc<MariaDBService>,
+    pub(super) postgresql: Arc<PostgreSQLService>,
+    pub(super) redis: Arc<RedisService>,
     pub(super) mailpit: Arc<MailpitService>,
     pub(super) apache_running: Arc<AtomicBool>,
     pub(super) mariadb_running: Arc<AtomicBool>,
+    pub(super) postgresql_running: Arc<AtomicBool>,
+    pub(super) redis_running: Arc<AtomicBool>,
     pub(super) service_busy: Arc<AtomicBool>,
     pub(super) status_refresh_running: Arc<AtomicBool>,
     pub(super) pending_alert: Arc<Mutex<Option<(String, String)>>>,
     pub(super) last_status_check: Instant,
-    pub(super) last_ui_state: (bool, bool, bool, bool),
+    pub(super) last_ui_state: (bool, bool, bool, bool, bool, bool),
 
     pub(super) tray: TrayIconManager,
     pub(super) tray_rx: Receiver<TrayCommand>,
@@ -97,6 +103,9 @@ pub struct PiruWampApp {
     pub(super) btn_apache_toggle: HWND,
     pub(super) btn_apache_restart: HWND,
     pub(super) btn_mariadb_toggle: HWND,
+    pub(super) btn_postgres_toggle: HWND,
+    pub(super) btn_postgres_web: HWND,
+    pub(super) btn_redis_toggle: HWND,
     pub(super) btn_mailpit_toggle: HWND,
     pub(super) btn_mailpit_web: HWND,
     pub(super) btn_qa_both: HWND,
@@ -172,7 +181,7 @@ impl PiruWampApp {
             let screen_w = GetSystemMetrics(SM_CXSCREEN);
             let screen_h = GetSystemMetrics(SM_CYSCREEN);
             let win_w = 760;
-            let win_h = 526;
+            let win_h = 606;
             let pos_x = ((screen_w - win_w) / 2).max(40);
             let pos_y = ((screen_h - win_h) / 2).max(30);
 
@@ -283,6 +292,8 @@ impl PiruWampApp {
     ) -> Self {
         let apache = Arc::new(ApacheService::new());
         let mariadb = Arc::new(MariaDBService::new());
+        let postgresql = Arc::new(PostgreSQLService::new());
+        let redis = Arc::new(RedisService::new());
         let mailpit = Arc::new(MailpitService::new());
 
         if apache.is_running() {
@@ -309,6 +320,8 @@ impl PiruWampApp {
 
         let apache_running = Arc::new(AtomicBool::new(apache.is_running()));
         let mariadb_running = Arc::new(AtomicBool::new(mariadb.is_running()));
+        let postgresql_running = Arc::new(AtomicBool::new(postgresql.is_running()));
+        let redis_running = Arc::new(AtomicBool::new(redis.is_running()));
         let main_hwnd_shared = Arc::new(AtomicIsize::new(hwnd.0 as isize));
 
         let (tx, rx) = mpsc::channel::<TrayCommand>();
@@ -372,14 +385,18 @@ impl PiruWampApp {
             in_modal: false,
             apache,
             mariadb,
+            postgresql,
+            redis,
             mailpit,
             apache_running,
             mariadb_running,
+            postgresql_running,
+            redis_running,
             service_busy: Arc::new(AtomicBool::new(false)),
             status_refresh_running: Arc::new(AtomicBool::new(false)),
             pending_alert: Arc::new(Mutex::new(None)),
             last_status_check: Instant::now(),
-            last_ui_state: (false, false, false, false),
+            last_ui_state: (false, false, false, false, false, false),
             tray,
             tray_rx: rx,
             tray_notified: false,
@@ -398,6 +415,9 @@ impl PiruWampApp {
             btn_apache_toggle: HWND::default(),
             btn_apache_restart: HWND::default(),
             btn_mariadb_toggle: HWND::default(),
+            btn_postgres_toggle: HWND::default(),
+            btn_postgres_web: HWND::default(),
+            btn_redis_toggle: HWND::default(),
             btn_mailpit_toggle: HWND::default(),
             btn_mailpit_web: HWND::default(),
             btn_qa_both: HWND::default(),
@@ -621,11 +641,43 @@ impl PiruWampApp {
             IDM_PMA_INSTALL_THEME,
             PCWSTR(to_wide("Instalar Tema Pirulug en phpMyAdmin").as_ptr()),
         );
+        let _ = AppendMenuW(db_menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(
+            db_menu,
+            MF_STRING,
+            IDM_POSTGRES_TOGGLE,
+            PCWSTR(to_wide("Iniciar / Detener PostgreSQL").as_ptr()),
+        );
+        let _ = AppendMenuW(
+            db_menu,
+            MF_STRING,
+            IDM_POSTGRES_WEB,
+            PCWSTR(to_wide("Abrir Adminer (PostgreSQL Web)").as_ptr()),
+        );
+        let _ = AppendMenuW(
+            db_menu,
+            MF_STRING,
+            IDM_POSTGRES_VERSIONS,
+            PCWSTR(to_wide("Administrar Versiones de PostgreSQL").as_ptr()),
+        );
+        let _ = AppendMenuW(db_menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(
+            db_menu,
+            MF_STRING,
+            IDM_REDIS_TOGGLE,
+            PCWSTR(to_wide("Iniciar / Detener Redis").as_ptr()),
+        );
+        let _ = AppendMenuW(
+            db_menu,
+            MF_STRING,
+            IDM_REDIS_VERSIONS,
+            PCWSTR(to_wide("Administrar Versiones de Redis").as_ptr()),
+        );
         let _ = AppendMenuW(
             menu_bar,
             MF_POPUP,
             db_menu.0 as usize,
-            PCWSTR(to_wide("MariaDB").as_ptr()),
+            PCWSTR(to_wide("Bases de Datos").as_ptr()),
         );
 
         let loc_menu = CreatePopupMenu().unwrap_or_default();
@@ -794,20 +846,26 @@ impl PiruWampApp {
         self.btn_about = self.create_icon_btn(hinstance, IDM_ABOUT, 650, 18, 34, 30, self.icons.ico_help);
         self.btn_settings = self.create_icon_btn(hinstance, ID_BTN_SETTINGS, 690, 18, 34, 30, self.icons.ico_settings);
 
-        // Service rows (Apache y=88, MariaDB y=128, Mailpit y=168)
+        // Service rows (Apache y=88, MariaDB y=128, PostgreSQL y=168, Redis y=208, Mailpit y=248)
         self.btn_apache_toggle = self.create_btn(hinstance, "Iniciar", ID_APACHE_TOGGLE, 522, 88, 98, 28, false);
         self.btn_apache_restart = self.create_btn(hinstance, "Reiniciar", ID_APACHE_RESTART, 626, 88, 98, 28, false);
         self.btn_mariadb_toggle = self.create_btn(hinstance, "Iniciar", ID_MARIADB_TOGGLE, 522, 128, 202, 28, false);
-        self.btn_mailpit_toggle = self.create_btn(hinstance, "Iniciar", ID_MAILPIT_TOGGLE_BTN, 522, 168, 98, 28, false);
-        self.btn_mailpit_web = self.create_btn(hinstance, "Web", ID_MAILPIT_WEB_BTN, 626, 168, 98, 28, false);
+        self.btn_postgres_toggle = self.create_btn(hinstance, "Iniciar", ID_POSTGRES_TOGGLE_BTN, 522, 168, 98, 28, false);
+        self.btn_postgres_web = self.create_btn(hinstance, "Web", ID_POSTGRES_WEB_BTN, 626, 168, 98, 28, false);
+        self.btn_redis_toggle = self.create_btn(hinstance, "Iniciar", ID_REDIS_TOGGLE_BTN, 522, 208, 202, 28, false);
+        self.btn_mailpit_toggle = self.create_btn(hinstance, "Iniciar", ID_MAILPIT_TOGGLE_BTN, 522, 248, 98, 28, false);
+        self.btn_mailpit_web = self.create_btn(hinstance, "Web", ID_MAILPIT_WEB_BTN, 626, 248, 98, 28, false);
 
         UiIcons::set_button_imagelist(self.btn_apache_toggle, self.icons.iml_play);
         UiIcons::set_button_imagelist(self.btn_apache_restart, self.icons.iml_restart);
         UiIcons::set_button_imagelist(self.btn_mariadb_toggle, self.icons.iml_play);
+        UiIcons::set_button_imagelist(self.btn_postgres_toggle, self.icons.iml_play);
+        UiIcons::set_button_imagelist(self.btn_postgres_web, self.icons.iml_database);
+        UiIcons::set_button_imagelist(self.btn_redis_toggle, self.icons.iml_play);
         UiIcons::set_button_imagelist(self.btn_mailpit_toggle, self.icons.iml_play);
         UiIcons::set_button_imagelist(self.btn_mailpit_web, self.icons.iml_mail);
 
-        // Projects row (y=224)
+        // Projects row (y=304)
         let combo_cls = to_wide("COMBOBOX");
         self.combo_projects = CreateWindowExW(
             WINDOW_EX_STYLE(0),
@@ -815,7 +873,7 @@ impl PiruWampApp {
             PCWSTR::null(),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(CBS_DROPDOWNLIST as u32) | WS_VSCROLL,
             108,
-            224,
+            304,
             318,
             200,
             Some(self.hwnd),
@@ -830,15 +888,15 @@ impl PiruWampApp {
             WPARAM(self.fonts.body.0 as usize),
             LPARAM(1),
         );
-        self.btn_proj_open = self.create_btn(hinstance, "Abrir", ID_PROJ_OPEN, 434, 224, 88, 28, false);
-        self.btn_proj_config = self.create_btn(hinstance, "Configurar", ID_PROJ_CONFIG, 528, 224, 102, 28, false);
-        self.btn_qa_create = self.create_btn(hinstance, "Nuevo", ID_QA_CREATE_PROJ, 636, 224, 88, 28, false);
+        self.btn_proj_open = self.create_btn(hinstance, "Abrir", ID_PROJ_OPEN, 434, 304, 88, 28, false);
+        self.btn_proj_config = self.create_btn(hinstance, "Configurar", ID_PROJ_CONFIG, 528, 304, 102, 28, false);
+        self.btn_qa_create = self.create_btn(hinstance, "Nuevo", ID_QA_CREATE_PROJ, 636, 304, 88, 28, false);
 
         UiIcons::set_button_imagelist(self.btn_proj_open, self.icons.iml_open);
         UiIcons::set_button_imagelist(self.btn_proj_config, self.icons.iml_sliders);
         UiIcons::set_button_imagelist(self.btn_qa_create, self.icons.iml_plus);
 
-        // Console log (y=262..378)
+        // Console log (y=342..458)
         let edit_cls = to_wide("EDIT");
         self.edit_console = CreateWindowExW(
             WS_EX_CLIENTEDGE,
@@ -846,7 +904,7 @@ impl PiruWampApp {
             PCWSTR::null(),
             WS_CHILD | WS_VISIBLE | WS_VSCROLL | WINDOW_STYLE(0x0004 | 0x0040 | 0x0800),
             20,
-            262,
+            342,
             704,
             116,
             Some(self.hwnd),
@@ -862,11 +920,11 @@ impl PiruWampApp {
             LPARAM(1),
         );
 
-        // Bottom 4 action buttons (y=408, h=36, evenly distributed across 704px)
-        self.btn_qa_both = self.create_btn(hinstance, "Iniciar Todo", ID_QA_BOTH, 20, 408, 168, 36, true);
-        self.btn_qa_localhost = self.create_btn(hinstance, "Web", ID_QA_LOCALHOST, 198, 408, 168, 36, false);
-        self.btn_qa_pma = self.create_btn(hinstance, "Base de Datos", ID_QA_PHPMYADMIN, 376, 408, 168, 36, false);
-        self.btn_qa_root = self.create_btn(hinstance, "Root", ID_QA_ROOT, 554, 408, 170, 36, false);
+        // Bottom 4 action buttons (y=488, h=36, evenly distributed across 704px)
+        self.btn_qa_both = self.create_btn(hinstance, "Iniciar Todo", ID_QA_BOTH, 20, 488, 168, 36, true);
+        self.btn_qa_localhost = self.create_btn(hinstance, "Web", ID_QA_LOCALHOST, 198, 488, 168, 36, false);
+        self.btn_qa_pma = self.create_btn(hinstance, "Base de Datos", ID_QA_PHPMYADMIN, 376, 488, 168, 36, false);
+        self.btn_qa_root = self.create_btn(hinstance, "Root", ID_QA_ROOT, 554, 488, 170, 36, false);
 
         UiIcons::set_button_imagelist(self.btn_qa_both, self.icons.iml_play);
         UiIcons::set_button_imagelist(self.btn_qa_localhost, self.icons.iml_globe);
@@ -886,6 +944,8 @@ impl PiruWampApp {
     pub(super) unsafe fn update_service_buttons(&self) {
         let ap_on = self.apache_running.load(Ordering::SeqCst);
         let db_on = self.mariadb_running.load(Ordering::SeqCst);
+        let pg_on = self.postgresql_running.load(Ordering::SeqCst);
+        let rd_on = self.redis_running.load(Ordering::SeqCst);
         let mp_on = self.mailpit.is_running();
 
         let ap_txt = to_wide(if ap_on { "Detener" } else { "Iniciar" });
@@ -901,6 +961,20 @@ impl PiruWampApp {
         UiIcons::set_button_imagelist(
             self.btn_mariadb_toggle,
             if db_on { self.icons.iml_stop } else { self.icons.iml_play },
+        );
+
+        let pg_txt = to_wide(if pg_on { "Detener" } else { "Iniciar" });
+        let _ = SetWindowTextW(self.btn_postgres_toggle, PCWSTR(pg_txt.as_ptr()));
+        UiIcons::set_button_imagelist(
+            self.btn_postgres_toggle,
+            if pg_on { self.icons.iml_stop } else { self.icons.iml_play },
+        );
+
+        let rd_txt = to_wide(if rd_on { "Detener" } else { "Iniciar" });
+        let _ = SetWindowTextW(self.btn_redis_toggle, PCWSTR(rd_txt.as_ptr()));
+        UiIcons::set_button_imagelist(
+            self.btn_redis_toggle,
+            if rd_on { self.icons.iml_stop } else { self.icons.iml_play },
         );
 
         let mp_txt = to_wide(if mp_on { "Detener" } else { "Iniciar" });
@@ -1020,6 +1094,10 @@ impl PiruWampApp {
             .store(self.apache.is_running(), Ordering::SeqCst);
         self.mariadb_running
             .store(self.mariadb.is_running(), Ordering::SeqCst);
+        self.postgresql_running
+            .store(self.postgresql.is_running(), Ordering::SeqCst);
+        self.redis_running
+            .store(self.redis.is_running(), Ordering::SeqCst);
     }
 
     fn refresh_service_flags_async(&self) {
@@ -1028,12 +1106,18 @@ impl PiruWampApp {
         }
         let apache = self.apache.clone();
         let mariadb = self.mariadb.clone();
+        let postgresql = self.postgresql.clone();
+        let redis = self.redis.clone();
         let ap_flag = self.apache_running.clone();
         let db_flag = self.mariadb_running.clone();
+        let pg_flag = self.postgresql_running.clone();
+        let rd_flag = self.redis_running.clone();
         let running_guard = self.status_refresh_running.clone();
         thread::spawn(move || {
             ap_flag.store(apache.is_running(), Ordering::SeqCst);
             db_flag.store(mariadb.is_running(), Ordering::SeqCst);
+            pg_flag.store(postgresql.is_running(), Ordering::SeqCst);
+            rd_flag.store(redis.is_running(), Ordering::SeqCst);
             running_guard.store(false, Ordering::SeqCst);
         });
     }
@@ -1276,6 +1360,8 @@ impl PiruWampApp {
         live_monitor().stop();
         self.apache.stop();
         self.mariadb.stop();
+        self.postgresql.stop();
+        self.redis.stop();
         self.mailpit.stop();
     }
 
@@ -1329,6 +1415,8 @@ impl PiruWampApp {
         let cur_state = (
             self.apache_running.load(Ordering::SeqCst),
             self.mariadb_running.load(Ordering::SeqCst),
+            self.postgresql_running.load(Ordering::SeqCst),
+            self.redis_running.load(Ordering::SeqCst),
             self.mailpit.is_running(),
             self.service_busy.load(Ordering::SeqCst),
         );
@@ -1383,14 +1471,37 @@ impl PiruWampApp {
                     if let Ok(pb) = GetDlgItem(Some(hwnd_r), ID_REPO_PROGRESS as i32) {
                         let _ = SendMessageW(pb, PBM_SETPOS, Some(WPARAM(dl.progress as usize)), None);
                     }
+                    if let Ok(st) = GetDlgItem(Some(hwnd_r), ID_REPO_STATUS as i32) {
+                        if !dl.status.is_empty() {
+                            let _ = SetWindowTextW(st, PCWSTR(to_wide(&dl.status).as_ptr()));
+                        }
+                    }
                 }
             }
             if dl.done {
                 let ok = dl.success;
+                let final_status = dl.status.clone();
+                let target_name = dl.detail.clone();
                 {
                     let mut g = self.repo_dl.lock().unwrap();
                     g.done = false;
                     g.active = false;
+                }
+                unsafe {
+                    if let Ok(b_act) = GetDlgItem(Some(hwnd_r), ID_REPO_ACTION as i32) {
+                        let _ = EnableWindow(b_act, true);
+                    }
+                    if let Ok(b_ref) = GetDlgItem(Some(hwnd_r), ID_REPO_REFRESH as i32) {
+                        let _ = EnableWindow(b_ref, true);
+                    }
+                    if let Ok(st) = GetDlgItem(Some(hwnd_r), ID_REPO_STATUS as i32) {
+                        let banner = if ok {
+                            format!("Listo: {}", final_status)
+                        } else {
+                            format!("Error: {}", final_status)
+                        };
+                        let _ = SetWindowTextW(st, PCWSTR(to_wide(&banner).as_ptr()));
+                    }
                 }
                 if self.repo_kind == Some(ComponentKind::Php) && ok {
                     PHPManager::update_php_ini();
@@ -1399,6 +1510,21 @@ impl PiruWampApp {
                     unsafe { self.update_window_title() };
                 }
                 self.refresh_repo_list();
+                if ok {
+                    let msg = if target_name.is_empty() {
+                        final_status
+                    } else {
+                        format!("{} se instalo y configuro correctamente.", target_name)
+                    };
+                    self.show_alert("Instalacion completada", &msg);
+                } else {
+                    let msg = if final_status.is_empty() {
+                        format!("No se pudo instalar {}. Revisa la consola para mas detalles.", target_name)
+                    } else {
+                        final_status
+                    };
+                    self.show_alert("Error de instalacion", &msg);
+                }
             }
         }
 
@@ -1449,19 +1575,33 @@ impl PiruWampApp {
                         }
                         self.refresh_repo_list();
                     } else if !self.repo_dl.lock().unwrap().active {
+                        if let Ok(b_act) = GetDlgItem(Some(h), ID_REPO_ACTION as i32) {
+                            let _ = EnableWindow(b_act, false);
+                        }
+                        if let Ok(b_ref) = GetDlgItem(Some(h), ID_REPO_REFRESH as i32) {
+                            let _ = EnableWindow(b_ref, false);
+                        }
                         let state = self.repo_dl.clone();
                         {
                             let mut g = state.lock().unwrap();
                             g.active = true;
                             g.done = false;
-                            g.progress = 0;
+                            g.progress = 2;
+                            g.detail = name.clone();
+                            g.status = format!("Iniciando descarga de {}...", name);
                         }
                         thread::spawn(move || {
-                            let ok = Repository::download_and_install(kind, &name, &url, |pct| {
-                                if let Ok(mut g) = state.lock() {
-                                    g.progress = pct;
-                                }
-                            });
+                            let ok = Repository::download_and_install_with_status(
+                                kind,
+                                &name,
+                                &url,
+                                |pct, msg| {
+                                    if let Ok(mut g) = state.lock() {
+                                        g.progress = pct;
+                                        g.status = msg.to_string();
+                                    }
+                                },
+                            );
                             if let Ok(mut g) = state.lock() {
                                 g.active = false;
                                 g.done = true;
@@ -1530,6 +1670,8 @@ impl PiruWampApp {
                     for (cid, val) in [
                         (ID_PREF_APACHE_PORT, "80"),
                         (ID_PREF_MARIADB_PORT, "3306"),
+                        (ID_PREF_POSTGRES_PORT, "5432"),
+                        (ID_PREF_REDIS_PORT, "6379"),
                         (ID_PREF_MAILPIT_SMTP, "1025"),
                         (ID_PREF_MAILPIT_UI, "8025"),
                     ] {
@@ -1551,6 +1693,16 @@ impl PiruWampApp {
                         .parse::<u16>()
                         .ok()
                         .filter(|&p| p > 0);
+                    let pg = Self::get_child_text(h, ID_PREF_POSTGRES_PORT as i32)
+                        .trim()
+                        .parse::<u16>()
+                        .ok()
+                        .filter(|&p| p > 0);
+                    let rd = Self::get_child_text(h, ID_PREF_REDIS_PORT as i32)
+                        .trim()
+                        .parse::<u16>()
+                        .ok()
+                        .filter(|&p| p > 0);
                     let smtp = Self::get_child_text(h, ID_PREF_MAILPIT_SMTP as i32)
                         .trim()
                         .parse::<u16>()
@@ -1561,7 +1713,9 @@ impl PiruWampApp {
                         .parse::<u16>()
                         .ok()
                         .filter(|&p| p > 0);
-                    let (Some(ap), Some(db), Some(smtp), Some(ui)) = (ap, db, smtp, ui) else {
+                    let (Some(ap), Some(db), Some(pg), Some(rd), Some(smtp), Some(ui)) =
+                        (ap, db, pg, rd, smtp, ui)
+                    else {
                         self.show_alert(
                             "Puertos invalidos",
                             "Ingresa numeros de puerto validos entre 1 y 65535.",
@@ -1570,11 +1724,15 @@ impl PiruWampApp {
                     };
                     let ap_changed = ap != config().apache_port();
                     let db_changed = db != config().mariadb_port();
+                    let pg_changed = pg != config().postgresql_port();
+                    let rd_changed = rd != config().redis_port();
                     let mp_changed =
                         smtp != config().mailpit_smtp_port() || ui != config().mailpit_ui_port();
 
                     config().set_apache_port(ap);
                     config().set_mariadb_port(db);
+                    config().set_postgresql_port(pg);
+                    config().set_redis_port(rd);
                     config().set_mailpit_smtp_port(smtp);
                     config().set_mailpit_ui_port(ui);
 
@@ -1589,6 +1747,14 @@ impl PiruWampApp {
                     if db_changed && self.mariadb_running.load(Ordering::SeqCst) {
                         self.mariadb.stop();
                         self.mariadb.start();
+                    }
+                    if pg_changed && self.postgresql_running.load(Ordering::SeqCst) {
+                        self.postgresql.stop();
+                        self.postgresql.start();
+                    }
+                    if rd_changed && self.redis_running.load(Ordering::SeqCst) {
+                        self.redis.stop();
+                        self.redis.start();
                     }
                     if mp_changed && self.mailpit.is_running() {
                         self.mailpit.stop();
@@ -1928,6 +2094,126 @@ impl PiruWampApp {
                 open_path_in_shell(&format!("http://127.0.0.1:{}", ui_port));
             }
             IDM_MAILPIT_VERSIONS => self.open_repo_window(ComponentKind::Mailpit),
+            IDM_POSTGRES_TOGGLE | ID_POSTGRES_TOGGLE_BTN => {
+                if self.service_busy.swap(true, Ordering::SeqCst) {
+                    return;
+                }
+                let pg = self.postgresql.clone();
+                let pg_flag = self.postgresql_running.clone();
+                let busy = self.service_busy.clone();
+                let alert = self.pending_alert.clone();
+                let hwnd_raw = self.hwnd.0 as isize;
+                thread::spawn(move || {
+                    if pg.is_running() {
+                        pg.stop();
+                    } else if !pg.start() {
+                        if let Ok(mut g) = alert.lock() {
+                            *g = Some((
+                                "PostgreSQL".to_string(),
+                                "No se pudo iniciar PostgreSQL. Verifica que este instalado desde Bases de Datos -> Administrar Versiones de PostgreSQL o revisa tmp/postgresql.log.".to_string(),
+                            ));
+                        }
+                    }
+                    pg_flag.store(pg.is_running(), Ordering::SeqCst);
+                    busy.store(false, Ordering::SeqCst);
+                    unsafe {
+                        let _ = PostMessageW(
+                            Some(HWND(hwnd_raw as _)),
+                            WM_TRAY_WAKE,
+                            WPARAM(0),
+                            LPARAM(0),
+                        );
+                    }
+                });
+            }
+            IDM_POSTGRES_WEB | ID_POSTGRES_WEB_BTN => {
+                if self.service_busy.swap(true, Ordering::SeqCst) {
+                    return;
+                }
+                let ap = self.apache.clone();
+                let pg = self.postgresql.clone();
+                let ap_flag = self.apache_running.clone();
+                let pg_flag = self.postgresql_running.clone();
+                let busy = self.service_busy.clone();
+                let alert = self.pending_alert.clone();
+                let hwnd_raw = self.hwnd.0 as isize;
+                thread::spawn(move || {
+                    if let Err(e) = PostgreSQLService::ensure_adminer_installed() {
+                        if let Ok(mut g) = alert.lock() {
+                            *g = Some(("Adminer".to_string(), e));
+                        }
+                    } else {
+                        // Asegurar extensiones pgsql y pdo_pgsql en php.ini
+                        let mut changed_ext = false;
+                        for ext in ["pgsql", "pdo_pgsql"] {
+                            if PHPManager::add_extension(ext) {
+                                changed_ext = true;
+                            }
+                        }
+                        ap.update_configs();
+                        if !ap.is_running() {
+                            ap.start();
+                        } else if changed_ext {
+                            ap.stop();
+                            ap.start();
+                        }
+                        if !pg.is_running() {
+                            let _ = pg.start();
+                        }
+                        let pg_port = config().postgresql_port();
+                        let url = Self::build_http_url(
+                            "localhost",
+                            &format!("/adminer/?pgsql=127.0.0.1%3A{}&username=postgres", pg_port),
+                        );
+                        open_path_in_shell(&url);
+                    }
+                    ap_flag.store(ap.is_running(), Ordering::SeqCst);
+                    pg_flag.store(pg.is_running(), Ordering::SeqCst);
+                    busy.store(false, Ordering::SeqCst);
+                    unsafe {
+                        let _ = PostMessageW(
+                            Some(HWND(hwnd_raw as _)),
+                            WM_TRAY_WAKE,
+                            WPARAM(0),
+                            LPARAM(0),
+                        );
+                    }
+                });
+            }
+            IDM_POSTGRES_VERSIONS => self.open_repo_window(ComponentKind::PostgreSql),
+            IDM_REDIS_TOGGLE | ID_REDIS_TOGGLE_BTN => {
+                if self.service_busy.swap(true, Ordering::SeqCst) {
+                    return;
+                }
+                let rd = self.redis.clone();
+                let rd_flag = self.redis_running.clone();
+                let busy = self.service_busy.clone();
+                let alert = self.pending_alert.clone();
+                let hwnd_raw = self.hwnd.0 as isize;
+                thread::spawn(move || {
+                    if rd.is_running() {
+                        rd.stop();
+                    } else if !rd.start() {
+                        if let Ok(mut g) = alert.lock() {
+                            *g = Some((
+                                "Redis".to_string(),
+                                "No se pudo iniciar Redis. Instala una version desde Bases de Datos -> Administrar Versiones de Redis.".to_string(),
+                            ));
+                        }
+                    }
+                    rd_flag.store(rd.is_running(), Ordering::SeqCst);
+                    busy.store(false, Ordering::SeqCst);
+                    unsafe {
+                        let _ = PostMessageW(
+                            Some(HWND(hwnd_raw as _)),
+                            WM_TRAY_WAKE,
+                            WPARAM(0),
+                            LPARAM(0),
+                        );
+                    }
+                });
+            }
+            IDM_REDIS_VERSIONS => self.open_repo_window(ComponentKind::Redis),
             IDM_ABOUT => self.open_about_window(),
             ID_ABOUT_CLOSE => unsafe {
                 if let Some(h) = self.hwnd_about.take() {

@@ -49,9 +49,11 @@ impl PiruWampApp {
         let _ = MoveToEx(hdc, 20, 76, None);
         let _ = LineTo(hdc, 724, 76);
 
-        // Clean service rows (Apache, MariaDB, Mailpit)
+        // Clean service rows (Apache, MariaDB, PostgreSQL, Redis, Mailpit)
         let ap_on = self.apache_running.load(Ordering::SeqCst);
         let db_on = self.mariadb_running.load(Ordering::SeqCst);
+        let pg_on = self.postgresql_running.load(Ordering::SeqCst);
+        let rd_on = self.redis_running.load(Ordering::SeqCst);
         let mp_on = self.mailpit.is_running();
 
         let ap_ver = config()
@@ -60,12 +62,20 @@ impl PiruWampApp {
         let db_ver = config()
             .active_mariadb_version()
             .unwrap_or_else(|| "No instalado".to_string());
+        let pg_ver = config()
+            .active_postgresql_version()
+            .unwrap_or_else(|| "No instalado".to_string());
+        let rd_ver = config()
+            .active_redis_version()
+            .unwrap_or_else(|| "No instalado".to_string());
         let mp_ver = config()
             .active_mailpit_version()
             .unwrap_or_else(|| "No instalado".to_string());
 
         let ap_ports = format!(":{} / :443", config().apache_port());
         let db_ports = format!(":{}", config().mariadb_port());
+        let pg_ports = format!(":{}", config().postgresql_port());
+        let rd_ports = format!(":{}", config().redis_port());
         let mp_ports = format!(":{} / :{}", config().mailpit_smtp_port(), config().mailpit_ui_port());
 
         let draw_svc_row = |y: i32, icon: HICON, name: &str, ver: &str, ports: &str, on: bool| {
@@ -120,6 +130,22 @@ impl PiruWampApp {
         );
         draw_svc_row(
             168,
+            if pg_on { self.icons.ico_db_on } else { self.icons.ico_db_off },
+            "PostgreSQL",
+            &pg_ver,
+            &pg_ports,
+            pg_on,
+        );
+        draw_svc_row(
+            208,
+            if rd_on { self.icons.ico_redis_on } else { self.icons.ico_redis_off },
+            "Redis",
+            &rd_ver,
+            &rd_ports,
+            rd_on,
+        );
+        draw_svc_row(
+            248,
             if mp_on { self.icons.ico_mail_on } else { self.icons.ico_mail_off },
             "Mailpit",
             &mp_ver,
@@ -128,13 +154,13 @@ impl PiruWampApp {
         );
 
         // Separator above projects/console
-        let _ = MoveToEx(hdc, 20, 210, None);
-        let _ = LineTo(hdc, 724, 210);
+        let _ = MoveToEx(hdc, 20, 290, None);
+        let _ = LineTo(hdc, 724, 290);
 
         // Projects label
         let _ = SelectObject(hdc, self.fonts.body.into());
         let _ = SetTextColor(hdc, COLORREF(TEXT_COLOR));
-        let mut r_pr = RECT { left: 20, top: 228, right: 104, bottom: 250 };
+        let mut r_pr = RECT { left: 20, top: 308, right: 104, bottom: 330 };
         let mut t_pr = to_wide(&format!("Sitios ({}):", self.projects.len()));
         DrawTextW(hdc, &mut t_pr, &mut r_pr, DT_LEFT | DT_SINGLELINE);
 
@@ -156,7 +182,7 @@ impl PiruWampApp {
                 MUTED_TEXT
             }),
         );
-        let mut r_tag = RECT { left: 20, top: 386, right: 724, bottom: 404 };
+        let mut r_tag = RECT { left: 20, top: 466, right: 724, bottom: 484 };
         let mut t_tag = to_wide(&tagline);
         DrawTextW(hdc, &mut t_tag, &mut r_tag, DT_LEFT | DT_SINGLELINE);
 

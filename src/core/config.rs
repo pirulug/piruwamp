@@ -225,6 +225,18 @@ impl Config {
         p
     }
 
+    pub fn bin_postgresql_path(&self) -> PathBuf {
+        let p = self.wamp_root.join("bin").join("postgresql");
+        let _ = fs::create_dir_all(&p);
+        p
+    }
+
+    pub fn bin_redis_path(&self) -> PathBuf {
+        let p = self.wamp_root.join("bin").join("redis");
+        let _ = fs::create_dir_all(&p);
+        p
+    }
+
     pub fn active_apache_version(&self) -> Option<String> {
         self.get_value("apache_version")
     }
@@ -537,6 +549,102 @@ impl Config {
     pub fn set_mailpit_ui_port(&self, port: u16) {
         if port > 0 {
             self.set_value("mailpit_ui_port", &port.to_string());
+        }
+    }
+
+    pub fn active_postgresql_version(&self) -> Option<String> {
+        self.get_value("postgresql_version")
+    }
+
+    pub fn set_postgresql_version(&self, version: &str) {
+        self.set_value("postgresql_version", version);
+    }
+
+    pub fn postgresql_path(&self) -> Option<PathBuf> {
+        let bin = self.bin_postgresql_path();
+        if let Some(ver) = self.active_postgresql_version() {
+            let p = bin.join(&ver);
+            if p.join("bin").join("postgres.exe").exists() {
+                return Some(p);
+            }
+        }
+        if let Ok(entries) = fs::read_dir(&bin) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() && p.join("bin").join("postgres.exe").exists() {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn postgresql_data_path(&self) -> PathBuf {
+        let p = self.data_path().join("postgresql");
+        let _ = fs::create_dir_all(&p);
+        p
+    }
+
+    pub fn postgresql_port(&self) -> u16 {
+        self.get_value("postgresql_port")
+            .and_then(|v| v.trim().parse::<u16>().ok())
+            .filter(|&p| p > 0)
+            .unwrap_or(5432)
+    }
+
+    pub fn set_postgresql_port(&self, port: u16) {
+        if port > 0 {
+            self.set_value("postgresql_port", &port.to_string());
+        }
+    }
+
+    pub fn active_redis_version(&self) -> Option<String> {
+        self.get_value("redis_version")
+    }
+
+    pub fn set_redis_version(&self, version: &str) {
+        self.set_value("redis_version", version);
+    }
+
+    pub fn redis_path(&self) -> Option<PathBuf> {
+        let bin = self.bin_redis_path();
+        if let Some(ver) = self.active_redis_version() {
+            let p = bin.join(&ver);
+            if p.join("redis-server.exe").exists() {
+                return Some(p);
+            }
+        }
+        if let Ok(entries) = fs::read_dir(&bin) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() && p.join("redis-server.exe").exists() {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn redis_exe(&self) -> Option<PathBuf> {
+        self.redis_path().map(|p| p.join("redis-server.exe"))
+    }
+
+    pub fn redis_data_path(&self) -> PathBuf {
+        let p = self.data_path().join("redis");
+        let _ = fs::create_dir_all(&p);
+        p
+    }
+
+    pub fn redis_port(&self) -> u16 {
+        self.get_value("redis_port")
+            .and_then(|v| v.trim().parse::<u16>().ok())
+            .filter(|&p| p > 0)
+            .unwrap_or(6379)
+    }
+
+    pub fn set_redis_port(&self, port: u16) {
+        if port > 0 {
+            self.set_value("redis_port", &port.to_string());
         }
     }
 }

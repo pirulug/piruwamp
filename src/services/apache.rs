@@ -86,6 +86,19 @@ impl ApacheService {
         };
 
         let mut cmd = silent_command(&exe_path);
+        // Anteponer la carpeta del PHP activo y Apache/bin al PATH para evitar que Windows cargue
+        // php8ts.dll o DLLs de otra instalacion de PHP (ej. Laragon/XAMPP en el PATH del sistema).
+        let mut path_prefix = Vec::new();
+        if let Some(php_dir) = config().php_path() {
+            path_prefix.push(php_dir.to_string_lossy().to_string());
+        }
+        if let Some(ap_bin) = exe_path.parent() {
+            path_prefix.push(ap_bin.to_string_lossy().to_string());
+        }
+        if !path_prefix.is_empty() {
+            let sys_path = std::env::var("PATH").unwrap_or_default();
+            cmd.env("PATH", format!("{};{}", path_prefix.join(";"), sys_path));
+        }
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
         match cmd.spawn() {
@@ -554,10 +567,26 @@ impl ApacheService {
 
         for file in &all_dlls {
             let lower = file.to_lowercase();
-            if (lower.starts_with("lib") || lower.starts_with("icu") || lower.starts_with("glib"))
+            if (lower.starts_with("lib")
+                || lower.starts_with("icu")
+                || lower.starts_with("glib")
+                || lower == "nghttp2.dll")
                 && !lower.starts_with("php")
             {
                 let full = php_dir.join(file).to_string_lossy().replace('\\', "/");
+                let line = format!("LoadFile \"{}\"", full);
+                if !load_file_lines.contains(&line) {
+                    load_file_lines.push(line);
+                }
+            }
+        }
+
+        // Cargar explicitamente php8ts.dll / php7ts.dll del PHP activo antes de php8apache2_4.dll
+        // para garantizar que Apache nunca cargue un php8ts.dll antiguo desde el PATH del sistema.
+        for ts_dll in ["php8ts.dll", "php7ts.dll"] {
+            let ts_path = php_dir.join(ts_dll);
+            if ts_path.exists() {
+                let full = ts_path.to_string_lossy().replace('\\', "/");
                 let line = format!("LoadFile \"{}\"", full);
                 if !load_file_lines.contains(&line) {
                     load_file_lines.push(line);
@@ -623,11 +652,28 @@ impl ApacheService {
              <Directory \"{}/\">\n    \
                  Options Indexes FollowSymLinks MultiViews\n    \
                  AllowOverride All\n    \
-                 Require all granted\n\
+                 Require all granted\n    \
+                 php_value display_errors 0\n    \
+                 php_value error_reporting 24575\n\
              </Directory>\n",
             pma_path, pma_path
         );
         let _ = fs::write(&pma_conf, pma_content);
+
+        let adminer_dir = config().wamp_root.join("bin").join("adminer");
+        let _ = fs::create_dir_all(&adminer_dir);
+        let adminer_path = adminer_dir.to_string_lossy().replace('\\', "/");
+        let adminer_conf = alias_dir.join("adminer.conf");
+        let adminer_content = format!(
+            "Alias /adminer \"{}/\"\n\
+             <Directory \"{}/\">\n    \
+                 DirectoryIndex index.php\n    \
+                 AllowOverride All\n    \
+                 Require all granted\n\
+             </Directory>\n",
+            adminer_path, adminer_path
+        );
+        let _ = fs::write(&adminer_conf, adminer_content);
 
         let old_piru = alias_dir.join("piruwamp.localhost.conf");
         if old_piru.exists() {
@@ -647,7 +693,7 @@ impl ApacheService {
                         continue;
                     }
                     let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                    if fname == "phpmyadmin.conf" || fname == "00-default.conf" {
+                    if fname == "phpmyadmin.conf" || fname == "adminer.conf" || fname == "00-default.conf" {
                         continue;
                     }
                     if let Ok(content) = fs::read_to_string(&p) {

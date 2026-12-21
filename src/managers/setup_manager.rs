@@ -19,7 +19,9 @@ pub const DEFAULT_EXTENSIONS: &[&str] = &[
     "mysqli",
     "openssl",
     "pdo_mysql",
+    "pdo_pgsql",
     "pdo_sqlite",
+    "pgsql",
     "zip",
     "sodium",
 ];
@@ -117,6 +119,8 @@ impl SetupManager {
             ComponentKind::Apache => config().set_apache_version(ver),
             ComponentKind::Php => config().set_php_version(ver),
             ComponentKind::MariaDb => config().set_mariadb_version(ver),
+            ComponentKind::PostgreSql => config().set_postgresql_version(ver),
+            ComponentKind::Redis => config().set_redis_version(ver),
             ComponentKind::PhpMyAdmin => config().set_phpmyadmin_version(ver),
             ComponentKind::Mailpit => config().set_mailpit_version(ver),
         }
