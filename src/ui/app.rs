@@ -1393,7 +1393,10 @@ impl PiruWampApp {
                     g.active = false;
                 }
                 if self.repo_kind == Some(ComponentKind::Php) && ok {
+                    PHPManager::update_php_ini();
+                    self.apache.update_configs();
                     self.restart_apache_if_running();
+                    unsafe { self.update_window_title() };
                 }
                 self.refresh_repo_list();
             }

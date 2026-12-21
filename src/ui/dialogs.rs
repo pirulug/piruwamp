@@ -1180,20 +1180,102 @@ impl PiruWampApp {
                 return;
             };
             let _ = SendMessageW(lb, LB_RESETCONTENT, None, None);
-            for (name, url) in available {
-                let is_inst = installed.contains(&name);
-                let is_act = active.as_deref() == Some(name.as_str());
-                let tag = if is_act {
-                    "[Activo]"
-                } else if is_inst {
-                    "[Instalado]"
-                } else {
-                    "[Disponible]"
+
+            if kind == ComponentKind::Php {
+                // Agrupar por rama minor (8.6, 8.5, 8.4...) para mantener una sola version por rama
+                let mut branches: std::collections::BTreeMap<(u32, u32), (String, Option<(String, String)>, Option<String>)> =
+                    std::collections::BTreeMap::new();
+
+                let parse_bm = |b: &str| -> (u32, u32) {
+                    let mut it = b.split('.');
+                    (
+                        it.next().and_then(|s| s.parse().ok()).unwrap_or(0),
+                        it.next().and_then(|s| s.parse().ok()).unwrap_or(0),
+                    )
                 };
-                let line = format!("{}  {}", name, tag);
-                self.repo_items.push((name, url, is_inst, is_act));
-                let w = to_wide(&line);
-                let _ = SendMessageW(lb, LB_ADDSTRING, None, Some(LPARAM(w.as_ptr() as isize)));
+
+                for (name, url) in available {
+                    if let Some(br) = Repository::php_branch(&name) {
+                        let key = parse_bm(&br);
+                        let entry = branches.entry(key).or_insert((br, None, None));
+                        if !url.is_empty() {
+                            entry.1 = Some((name.clone(), url));
+                        }
+                        if installed.contains(&name) {
+                            entry.2 = Some(name);
+                        }
+                    }
+                }
+
+                for (_, (br, latest_opt, inst_opt)) in branches.into_iter().rev() {
+                    let (target_name, target_url, is_inst, is_act, line) = match (latest_opt, inst_opt) {
+                        (Some((lat_name, lat_url)), Some(inst_name)) if inst_name != lat_name => {
+                            let is_active_branch = active.as_deref() == Some(inst_name.as_str());
+                            let tag = if is_active_branch {
+                                "[Activa - Actualizar]"
+                            } else {
+                                "[Actualizar]"
+                            };
+                            (
+                                lat_name.clone(),
+                                lat_url,
+                                false,
+                                false,
+                                format!("{}  ({} -> {})  {}", br, inst_name, lat_name, tag),
+                            )
+                        }
+                        (Some((lat_name, lat_url)), Some(inst_name)) => {
+                            let is_act = active.as_deref() == Some(inst_name.as_str());
+                            let tag = if is_act { "[Activo]" } else { "[Instalado]" };
+                            (
+                                inst_name,
+                                lat_url,
+                                true,
+                                is_act,
+                                format!("{}  ({})  {}", br, lat_name, tag),
+                            )
+                        }
+                        (Some((lat_name, lat_url)), None) => (
+                            lat_name.clone(),
+                            lat_url,
+                            false,
+                            false,
+                            format!("{}  ({})  [Disponible]", br, lat_name),
+                        ),
+                        (None, Some(inst_name)) => {
+                            let is_act = active.as_deref() == Some(inst_name.as_str());
+                            let tag = if is_act { "[Activo]" } else { "[Instalado]" };
+                            (
+                                inst_name.clone(),
+                                String::new(),
+                                true,
+                                is_act,
+                                format!("{}  ({})  {}", br, inst_name, tag),
+                            )
+                        }
+                        (None, None) => continue,
+                    };
+                    self.repo_items
+                        .push((target_name, target_url, is_inst, is_act));
+                    let w = to_wide(&line);
+                    let _ = SendMessageW(lb, LB_ADDSTRING, None, Some(LPARAM(w.as_ptr() as isize)));
+                }
+            } else {
+                for (name, url) in available {
+                    let is_inst = installed.contains(&name);
+                    let is_act = active.as_deref() == Some(name.as_str());
+                    let tag = if is_act {
+                        "[Activo]"
+                    } else if is_inst {
+                        "[Instalado]"
+                    } else {
+                        "[Disponible]"
+                    };
+                    let line = format!("{}  {}", name, tag);
+                    self.repo_items.push((name, url, is_inst, is_act));
+                    let w = to_wide(&line);
+                    let _ = SendMessageW(lb, LB_ADDSTRING, None, Some(LPARAM(w.as_ptr() as isize)));
+                }
             }
         }
     }

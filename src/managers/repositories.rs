@@ -635,12 +635,71 @@ impl Repository {
             }
         }
 
+        if kind == ComponentKind::Php {
+            Self::replace_older_php_in_same_branch(version_name);
+        }
+
         let _ = fs::remove_dir_all(&tmp_dir);
         logger().log(
             &format!("{} instalado correctamente en {}", version_name, target_dir.display()),
             "Repo",
         );
         true
+    }
+
+    pub fn php_branch(version_name: &str) -> Option<String> {
+        let re = Regex::new(r"(\d+)\.(\d+)").unwrap();
+        re.captures(version_name)
+            .map(|c| format!("{}.{}", &c[1], &c[2]))
+    }
+
+    fn replace_older_php_in_same_branch(new_version: &str) {
+        let Some(new_branch) = Self::php_branch(new_version) else {
+            return;
+        };
+        let bin_dir = ComponentKind::Php.bin_dir();
+        let active_php = config().active_php_version();
+        let mut active_was_replaced = false;
+
+        if let Ok(entries) = fs::read_dir(&bin_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name == new_version {
+                    continue;
+                }
+                if Self::php_branch(&name).as_deref() == Some(new_branch.as_str()) {
+                    if active_php.as_deref() == Some(name.as_str()) {
+                        active_was_replaced = true;
+                    }
+                    if fs::remove_dir_all(&path).is_ok() {
+                        logger().log(
+                            &format!(
+                                "Version anterior {} reemplazada por {} (rama {})",
+                                name, new_version, new_branch
+                            ),
+                            "Repo",
+                        );
+                    } else {
+                        logger().log(
+                            &format!(
+                                "Aviso: no se pudo eliminar carpeta anterior {} (puede estar en uso por Apache)",
+                                name
+                            ),
+                            "Repo",
+                        );
+                    }
+                }
+            }
+        }
+
+        if active_was_replaced {
+            config().set_php_version(new_version);
+            crate::managers::php_manager::PHPManager::update_php_ini();
+        }
     }
 
     fn resolve_extracted_root(kind: ComponentKind, extract_dir: &Path) -> PathBuf {
@@ -942,6 +1001,14 @@ mod tests {
             Some("https://files.phpmyadmin.net/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.zip")
         );
         assert!(map.contains_key("phpMyAdmin-snapshot"));
+    }
+
+    #[test]
+    fn test_php_branch() {
+        assert_eq!(Repository::php_branch("php-8.5.13").as_deref(), Some("8.5"));
+        assert_eq!(Repository::php_branch("php-8.5.12").as_deref(), Some("8.5"));
+        assert_eq!(Repository::php_branch("php-8.6.0").as_deref(), Some("8.6"));
+        assert_eq!(Repository::php_branch("php-7.4.33").as_deref(), Some("7.4"));
     }
 
     #[test]
